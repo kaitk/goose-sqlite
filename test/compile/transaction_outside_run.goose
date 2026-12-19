@@ -4,6 +4,6 @@ import sqlite from "../../";
 
 fn main() {
     let db = sqlite::Db { id: 0 };
-    let failed = sqlite::transaction(db) { };
+    let failed = sqlite::transaction(db) {};
 }
 // error: call to fail requires an enclosing call of run

@@ -44,7 +44,7 @@ fn main() {
         });
         check::errors("prepare on it", sqlite::run() { sqlite::prepare(other, "SELECT 1"); });
         check::errors("a transaction on it", sqlite::run() {
-            check::errors("inner", sqlite::transaction(other) { });
+            check::errors("inner", sqlite::transaction(other) {});
         });
         check::that("not in a transaction", !sqlite::in_transaction(other));
         check::eq("its changes", sqlite::changes(other), 0);

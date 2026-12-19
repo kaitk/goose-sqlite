@@ -45,30 +45,30 @@ struct Error { code: i32, message: u8[] }
 // or READ_WRITE | CREATE, and NO_MUTEX for a connection that one thread uses
 // alone, which then takes no lock on each call. Without NO_MUTEX, two threads
 // that use one connection at once wait for each other.
-let READ_ONLY: i32 = 1;
+let READ_ONLY:  i32 = 1;
 let READ_WRITE: i32 = 2;
-let CREATE: i32 = 4;
-let NO_MUTEX: i32 = 32768;
+let CREATE:     i32 = 4;
+let NO_MUTEX:   i32 = 32768;
 
 // column_type's answers, SQLite's fundamental datatypes.
 let INTEGER: i32 = 1;
-let FLOAT: i32 = 2;
-let TEXT: i32 = 3;
-let BLOB: i32 = 4;
-let NULL: i32 = 5;
+let FLOAT:   i32 = 2;
+let TEXT:    i32 = 3;
+let BLOB:    i32 = 4;
+let NULL:    i32 = 5;
 
 // Result codes an Error may hold, as primary(code) gives them; the full list
 // is SQLite's (sqlite.org/rescode.html).
-let OK: i32 = 0;
-let ERROR: i32 = 1;
-let BUSY: i32 = 5;
-let LOCKED: i32 = 6;
-let READONLY: i32 = 8;
+let OK:         i32 = 0;
+let ERROR:      i32 = 1;
+let BUSY:       i32 = 5;
+let LOCKED:     i32 = 6;
+let READONLY:   i32 = 8;
 let CONSTRAINT: i32 = 19;
-let MISUSE: i32 = 21;
-let RANGE: i32 = 25;
-let ROW: i32 = 100;
-let DONE: i32 = 101;
+let MISUSE:     i32 = 21;
+let RANGE:      i32 = 25;
+let ROW:        i32 = 100;
+let DONE:       i32 = 101;
 // fail's code: the program's own error, not SQLite's.
 let FAILED: i32 = -1;
 
@@ -221,7 +221,7 @@ fn in_transaction(db: Db) -> bool { !autocommit_c(db.id) }
 // Prepares sql, one statement, which may end in spaces after its semicolon.
 // Fails with MISUSE for more than one, or none.
 fn prepare(db: Db, sql) -> Stmt {
-    var id: i64 = 0;
+    var id:   i64 = 0;
     var used: i64 = 0;
     check(db.id, prepare_c(db.id, sql, id, used));
     if id == 0 { fail(MISUSE, "prepare: no statement"); }
@@ -341,12 +341,12 @@ let STATEMENTS = 32;
 let STATEMENT_TEXT = 8192;
 
 struct Conn {
-    db: Db,
+    db:         Db,
     statements: i64 = 0,
-    stmts: i64[STATEMENTS],
+    stmts:      i64[STATEMENTS],
     // Statement k's SQL is sql[ends[k - 1]..ends[k]].
     ends: i32[STATEMENTS],
-    sql: u8[..STATEMENT_TEXT],
+    sql:  u8[..STATEMENT_TEXT],
 }
 
 // A row, as a query's block gets it. Valid only inside the block.
