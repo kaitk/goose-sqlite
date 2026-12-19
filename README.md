@@ -24,7 +24,7 @@ checks that every such call runs inside `run` or a transaction.
 | 🟢 | Savepoints | A transaction inside another is a savepoint: its failure undoes only its own changes. |
 | 🟢 | Threads | One writer and read-only WAL readers, each a thread with its own connection. |
 | 🟡 | Platforms | Tested on macOS (arm64) and Linux (arm64 and x64); not yet on Windows. |
-| 🔴 | Migrations | Numbered SQL files applied in order, once each. |
+| 🟢 | Migrations | drizzle-kit's SQL files, compiled in and applied once each in order, with drizzle-orm's hashed record; in `sqlite.migrate`, which needs goose-hash. |
 | 🔴 | Extensions | FTS5, R*Tree, and the math functions aren't built in. |
 
 ## Quick start
@@ -63,8 +63,9 @@ goose build notes.goose
 ```
 
 The first build compiles SQLite, which takes 10 s or more; later builds reuse it. The
-tag `v0.0.4` has everything marked 🟢 above. The package needs a C compiler, which
-`goose build` finds, and no other package.
+tag `v0.0.4` has everything marked 🟢 above except migrations. The package needs a C
+compiler, which `goose build` finds, and no other package; only the migrator,
+`sqlite.migrate`, needs goose-hash.
 
 ## Rules for safe use
 
@@ -142,6 +143,11 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
   connection is opened with its mutex on, so one used by two threads at once stays
   sound; `NO_MUTEX` in the flags turns it off for a connection that one thread uses
   alone, which saves a lock on every call. The package starts no threads.
+- **Migrations**, with `import sqlite.migrate;` and goose-hash declared in the root
+  file: `migrate(db, migrations)` applies the `Migration { name, sql }`s not yet
+  recorded, in one transaction, and returns how many; `sql` is usually
+  `embed_file("migrations/<name>/migration.sql")`. It refuses a recorded migration
+  that changed or is gone ([architecture](docs/architecture.md#migrations)).
 
 ## Build times
 
@@ -160,6 +166,7 @@ feature. [docs/credits.md](docs/credits.md) names what the package takes from ea
 
 ```text
 sqlite.goose     the package: connections, statements, columns, errors, transactions
+migrate.goose    the migrator, sqlite.migrate
 sqlite.build     the sidecar: the C sources and SQLite's compile-time options
 shim/            the C between sqlite.goose and SQLite
 vendor/sqlite/   SQLite's amalgamation, sqlite3.c and sqlite3.h

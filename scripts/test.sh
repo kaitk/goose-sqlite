@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every test this repository has, and fails on the first step that fails:
-# the typecheck of sqlite.goose and of each root file under test/, then the
+# the typecheck of the package's modules and of each root file under test/, then the
 # tests under test/<area>/ (test/run_tests.py, which reports all of its
 # failures).
 #
@@ -19,9 +19,10 @@ step() {
 }
 
 step "goose format --check"
-"$goose" format --check "$root"
+# Not build/: the Goose release fetched there carries files of its own.
+"$goose" format --check "$root"/*.goose "$root/test"
 
-for f in "$root"/sqlite.goose "$root"/test/*.goose; do
+for f in "$root"/*.goose "$root"/test/*.goose; do
     step "check ${f#"$root"/}"
     "$goose" check "$f"
 done

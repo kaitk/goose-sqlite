@@ -1,2 +1,4 @@
 # The amalgamation stays byte for byte as SQLite publishes it.
 vendor/sqlite/** -text
+# The migration fixtures' SHA-256s are in the tests' golden files.
+test/migrations/files/** -text

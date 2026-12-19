@@ -1,0 +1,26 @@
+applied: 2
+20260101000000_projects 652b4709e1c8c637eefb34a8258372efedd4e1ec58c09973111ab87393d937de 1767225600000 24
+20260102093000_entries 2f2191db63691054d2d91338257a8186d7c0cfdad75203d1f5b067cb8e88f51e 1767346200000 24
+projects, inserted by the second: 1
+indexes: 2
+the table, as drizzle-orm creates it: CREATE TABLE "__drizzle_migrations" (
+			id INTEGER PRIMARY KEY,
+			hash text NOT NULL,
+			created_at numeric,
+			name text,
+			applied_at TEXT
+		)
+foreign_keys after: 1
+closed: ok
+a new database: no error
+applied: 0
+with one more, applied: 1
+recorded: 3
+closed: ok
+the next start: no error
+applied: 0
+foreign_keys after: 0
+closed: ok
+foreign keys off: no error
+applied_at: 2026-09-24T11:31:30.123Z
+applied_at before 1970: 1969-12-31T00:00:00.000Z

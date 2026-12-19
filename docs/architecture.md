@@ -209,6 +209,60 @@ What `transaction` doesn't guard against:
   savepoints anything else.
 - **A `return` out of the block**, above.
 
+## Migrations
+
+`sqlite.migrate`, a module of its own, applies a program's SQL files at startup. Only a
+program that imports it needs goose-hash, for SHA-256; the root file declares both:
+
+```goose
+import sqlite from "github.com/kaitk/goose-sqlite@<tag>";
+import sqlite.migrate;
+import hash from "github.com/kaitk/goose-hash@v0.0.6";
+
+let MIGRATIONS = [
+    sqlite::Migration {
+        name: "20260101000000_init",
+        sql:  embed_file("migrations/20260101000000_init/migration.sql"),
+    },
+];
+
+// inside sqlite::run, on the writer's connection
+let applied = sqlite::migrate(db, MIGRATIONS);
+```
+
+The layout is drizzle-kit's: a folder per migration, named by its time in UTC,
+`yyyyMMddHHmmss`, and a name, holding a `migration.sql` whose statements
+`--> statement-breakpoint` lines may separate. `embed_file` compiles each file into the
+program, so it needs no files at run time. The list is in the order of the names, which
+`migrate` checks.
+
+`migrate` records each migration it applies in `__drizzle_migrations`, as drizzle-orm's
+SQLite migrator does: the name, the SHA-256 of the file's bytes in hex, the folder's time
+as `created_at` in milliseconds, and `applied_at` as JavaScript's `toISOString` gives it.
+It creates the table with drizzle-orm's text, so a database either program migrated
+opens in the other, and each skips what the other applied.
+
+A run goes like this:
+
+1. Refuse, before anything, a name that doesn't start with its time, a list out of
+   order, or a call inside a transaction, where SQLite ignores `foreign_keys`.
+2. Turn foreign keys off, and `BEGIN IMMEDIATE`, so a rebuilt table (create, copy,
+   drop, rename, SQLite's way to change a column) doesn't cascade a delete to its
+   children or fail on them.
+3. Refuse a recorded migration that is no longer in the list, or whose file changed:
+   every such migration is listed in the error. A mistake is fixed by a new migration,
+   never by editing one that ran.
+4. Apply each migration not recorded, one breakpoint-separated part at a time, and
+   record it. An error names the migration.
+5. When it applied any, run `PRAGMA foreign_key_check`, and fail with `CONSTRAINT` at
+   the first row whose key points nowhere. A broken key from before doesn't stop a
+   start that applies nothing.
+6. `COMMIT`, and turn foreign keys back on if they were on.
+
+Every migration of a run commits together, or none does: any failure rolls back the
+whole run, and the database is as it was. `migrate` returns how many it applied, and
+fails as any call does, with SQLite's error or with `FAILED` and a message of its own.
+
 ## Threads
 
 SQLite's calls block until SQLite is done, and the package starts no threads. A query

@@ -113,15 +113,18 @@ table with the reason, and return to a release once one includes the fix.
 
 ## Test
 
-`scripts/test.sh` first runs `goose format --check`, which lists the files not in the
-standard layout; `goose format .` rewrites them.
+`scripts/test.sh` first runs `goose format --check` on the package's modules and on
+`test/`, which lists the files not in the standard layout; `goose format <file>`
+rewrites one. Not on the whole repository: the Goose release under `build/` carries
+files that aren't in that layout.
 
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes local `git blame` skip the
 formatting commit; GitHub reads the file by itself.
 
 `scripts/test.sh` runs everything, and stops at the first step that fails:
 
-1. `goose check` of `sqlite.goose` alone, and of each root file under `test/`.
+1. `goose check` of each of the package's modules, `sqlite.goose` and `migrate.goose`,
+   alone, and of each root file under `test/`.
 2. `test/run_tests.py`: the tests under `test/<area>/` ([Run the tests](#run-the-tests)).
    - `test/statements/`: a schema created and queried, with numbered and named
      parameters and a reset; each bound type read back with the type SQLite stored
@@ -146,6 +149,17 @@ formatting commit; GitHub reads the file by itself.
      transactions, and each reader sees its snapshot until its transaction ends. Four
      threads insert through one shared connection at once, which its mutex keeps
      sound.
+   - `test/migrations/`: the migrator applies the files under `test/migrations/files/`
+     in order, split at their breakpoints, and records each name with the SHA-256
+     `shasum -a 256` gives, its folder's time, and `__drizzle_migrations` as
+     drizzle-orm creates it; the next start applies only a new one, and `foreign_keys`
+     is as it was before. It refuses, applying nothing, a recorded migration edited or
+     gone, a list out of order, a name without its time, and a call inside a
+     transaction. A failing statement and a `foreign_key_check` failure each roll back
+     the whole run; rebuilding a parent table keeps its children; and a broken key
+     from before stops only a run that applies something. `.gitattributes` keeps the
+     fixtures' bytes, and so their hashes, the same on Windows. The first build of
+     these fetches goose-hash from GitHub, which needs the network once.
    - `test/compile/`: the fixtures that must not compile: a call that can fail, and a
      transaction, outside `run`.
 

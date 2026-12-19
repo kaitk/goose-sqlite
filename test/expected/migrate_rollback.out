@@ -1,0 +1,17 @@
+migrate: 1 20260102000000_bad: near "not": syntax error
+tables left: 0
+foreign_keys after: 1
+not in a transaction: ok
+closed: ok
+a failing migration: no error
+applied: 2
+children after the rebuild: 1
+an orphan: 19 migrate: foreign_key_check: a row of child refers to a missing row of parent
+children: 1
+recorded: 2
+foreign_keys after: 1
+an orphan, outside: 787 FOREIGN KEY constraint failed
+with an orphan from before, nothing pending: 0
+with an orphan from before, one pending: 19 migrate: foreign_key_check: a row of child refers to a missing row of parent
+closed: ok
+foreign keys: no error

@@ -176,6 +176,32 @@ with its reason and the trade-off that matters. How the package works, for its u
   one there, since `open` needs it too; a thread handed a `Db` wraps its transaction
   in a `run` (2026-10-19). This replaces "The transaction helper is
   deferred, and doesn't nest" of 2026-10-19, where the inner `BEGIN` failed.
+- **The migrator reads and writes drizzle-orm's layout and table.** Folders named
+  `yyyyMMddHHmmss_name` holding a `migration.sql`, split at `--> statement-breakpoint`,
+  and each applied file's name and SHA-256 in `__drizzle_migrations`, created with
+  drizzle-orm's text. snowtime-native's `migrations.rs` does the same, and its rules
+  are taken whole: foreign keys off around the run and `foreign_key_check` before
+  `COMMIT`, a recorded file that changed or is gone refuses the start, and roll
+  forward only. One database file then opens in a Drizzle program, in
+  snowtime-native, and in a Goose port, and each skips what the others applied
+  (Plod's task 069) (2026-12-19).
+
+  Every pending migration runs in one `BEGIN IMMEDIATE` transaction, as drizzle-orm's
+  and snowtime-native's migrators run them, rather than one transaction each: a
+  failed start leaves the database as it was, never part-way along. The trade-off is
+  that a later migration's failure also undoes the earlier ones of the same run, which
+  then run again on the next start.
+
+  The files are a list the program compiles in with `embed_file`, not a directory
+  read at run time, so a deployed program carries its schema and needs no files beside
+  it. `migrate` checks that the list is in the order of its names rather than sort it.
+
+  It is a module of its own, `sqlite.migrate`, because it needs SHA-256, which
+  goose-hash has and Goose's stdlib doesn't: a program that imports only `sqlite`
+  still needs no other package. goose-postgres can take the same layout and table
+  later; what the two would share is small (the order check, the hash, and the dates),
+  and the transaction and the foreign-key handling differ, so no package of its own
+  for it yet (Plod's task 069, open question 1) (2026-12-19).
 
 ## Proposed
 
