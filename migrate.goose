@@ -120,30 +120,26 @@ fn apply_migrations(db: Db, migrations) -> i64 {
     var applied = 0;
     let record = prepare(db, "INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at) VALUES (?, ?, ?, ?)");
     defer finalize(record);
-    let kept = prepare(db, "SELECT 1 FROM __drizzle_migrations WHERE id = ?");
-    defer finalize(kept);
     for m in migrations[recorded..] {
         let failed = run() {
-            // Recorded first: a file that rolls back and begins again takes
-            // its row with it, where the transaction alone would look open.
+            // A COMMIT, END, or ROLLBACK in the file ends the savepoint with
+            // the transaction, so RELEASE fails, even after a new BEGIN.
+            exec(db, "SAVEPOINT goose_sqlite_migration");
+            exec(db, m.sql);
+            let rc = exec_c(db.id, "RELEASE goose_sqlite_migration");
+            if rc != OK {
+                var msg: u8[>..] = [];
+                format(msg, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (");
+                message(db.id, rc, msg);
+                format(msg, ")");
+                fail(MISUSE, msg);
+            }
             bind_text(record, 1, hex_sha256(m.sql));
             bind_i64(record, 2, folder_millis(m.name));
             bind_text(record, 3, m.name);
             bind_text(record, 4, iso_time(time_ns() / 1000000));
             while step(record) {}
             reset(record);
-            bind_i64(kept, 1, last_insert_rowid(db));
-            exec(db, m.sql);
-            // The table itself is gone when this run created it.
-            var still = in_transaction(db);
-            if still {
-                let gone = run() { still = step(kept); };
-                if gone.len > 0 { still = false; }
-                reset(kept);
-            }
-            if !still {
-                fail(MISUSE, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK");
-            }
         };
         for e in failed { fail(e.code, str(m.name, ": ", e.message)); }
         applied++;

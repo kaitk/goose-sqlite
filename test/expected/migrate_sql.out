@@ -5,22 +5,34 @@ the literal: a;
 b
 closed: ok
 markers as text: no error
-migrate: 21 20260103000000_commits: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+migrate: 21 20260103000000_commits: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (no such savepoint: goose_sqlite_migration)
 not in a transaction: ok
 foreign_keys after: 1
 closed: ok
 a COMMIT in a file: no error
-migrate: 21 20260103000000_rolls_back: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+migrate: 21 20260103000000_rolls_back: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (no such savepoint: goose_sqlite_migration)
 not in a transaction: ok
 tables: 0
 closed: ok
 a ROLLBACK in a file: no error
-migrate: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
-not in a transaction: ok
-tables: 0
 applied first: 1
-migrate after: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
-not in a transaction after: ok
-recorded: 1
+migrate: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (no such savepoint: goose_sqlite_migration)
+not in a transaction: ok
+recorded: 0
+migrate again: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (no such savepoint: goose_sqlite_migration)
 closed: ok
 a ROLLBACK and BEGIN in a file: no error
+applied first: 1
+migrate: 21 20260103000000_commits_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (no such savepoint: goose_sqlite_migration)
+not in a transaction: ok
+recorded: 0
+migrate again: 1 20260103000000_commits_again: table d already exists
+closed: ok
+a COMMIT and BEGIN in a file: no error
+applied first: 1
+migrate: 1 20260103000000_commits_then_fails: no such table: missing
+not in a transaction: ok
+recorded: 0
+migrate again: 1 20260103000000_commits_then_fails: table p already exists
+closed: ok
+a COMMIT, then a failure, in a file: no error

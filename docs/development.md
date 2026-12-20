@@ -150,14 +150,18 @@ formatting commit; GitHub reads the file by itself.
      threads insert through one shared connection at once, which its mutex keeps
      sound.
    - `test/migrations/`: the migrator applies the files under `test/migrations/files/`
-     in order, split at their breakpoints, and records each name with the SHA-256
+     in order, each whole, and records each name with the SHA-256
      `shasum -a 256` gives, its folder's time, and `__drizzle_migrations` as
      drizzle-orm creates it; the next start applies only a new one, and `foreign_keys`
      is as it was before. It refuses, applying nothing, a recorded migration edited or
-     gone, a list out of order, a name without its time, and a call inside a
-     transaction. A failing statement and a `foreign_key_check` failure each roll back
-     the whole run; rebuilding a parent table keeps its children; and a broken key
-     from before stops only a run that applies something. `.gitattributes` keeps the
+     gone, a history with a gap, a duplicate, a row with no name, or rows out of order,
+     a list out of order, two names with one time, a name without a real time, and a
+     call inside a transaction. A breakpoint marker in a comment or a string is only
+     text, and a file that ends the transaction fails the run and isn't recorded. A
+     failure leaves no statement unfinalized. A failing statement and a
+     `foreign_key_check` failure each roll back the whole run; rebuilding a parent
+     table keeps its children; and a broken key from before stops only a run that
+     applies something. `.gitattributes` keeps the
      fixtures' bytes, and so their hashes, the same on Windows. The first build of
      these fetches goose-hash from GitHub, which needs the network once.
    - `test/compile/`: the fixtures that must not compile: a call that can fail, and a

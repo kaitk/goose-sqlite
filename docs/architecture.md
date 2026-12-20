@@ -242,10 +242,11 @@ program, so it needs no files at run time. The list is in the order of the names
 `migrate` checks, and no two names share a time.
 
 A migration must not control the transaction it runs in: no `BEGIN`, `COMMIT`, `END`,
-or `ROLLBACK`, no `VACUUM`, and no change of `journal_mode`. `migrate` records each
-file before it runs it, and fails, naming the file, when after it the connection has
-left the transaction or the file's row is gone; what ran before may be committed by
-then. A `COMMIT` followed by a new `BEGIN` goes unnoticed.
+or `ROLLBACK`, no `VACUUM`, and no change of `journal_mode`. `migrate` runs each file
+in a savepoint, which any of those ends with the transaction, even when the file
+begins another: the `RELEASE` after the file then fails, and `migrate` fails with
+`MISUSE`, naming the file. What ran before may be committed by then, but the file
+isn't recorded, so the next start runs it again.
 
 `migrate` records each migration it applies in `__drizzle_migrations`, as drizzle-orm's
 SQLite migrator does: the name, the SHA-256 of the file's bytes in hex, the folder's time
@@ -266,8 +267,8 @@ A run goes like this:
    changed, a row recorded twice, a row with no name, and a migration skipped while a
    later one ran are each listed in the error. A mistake is fixed by a new migration,
    never by editing one that ran.
-4. Record each of the rest of the list, then run its file whole. An error names the
-   migration.
+4. Run each of the rest of the list whole, in a savepoint, then record it. An error
+   names the migration.
 5. When it applied any, run `PRAGMA foreign_key_check`, and fail with `CONSTRAINT` at
    the first row whose key points nowhere. A broken key from before doesn't stop a
    start that applies nothing.

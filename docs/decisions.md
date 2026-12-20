@@ -200,11 +200,14 @@ with its reason and the trade-off that matters. How the package works, for its u
   marker lines as comments; a split by searching for the marker's bytes would also cut
   a comment or a string literal that holds the marker, and run what follows it. The
   trade-off: each statement must end in `;`, as drizzle-kit writes them. A file must not
-  end the transaction, `VACUUM`, or change `journal_mode`. `migrate` records each file
-  before it runs it, and fails when, after the file, the connection has left the
-  transaction or the file's row is gone, as after a `ROLLBACK` and a new `BEGIN`;
-  what ran by then may be committed. A `COMMIT` and a new `BEGIN` still pass
-  unnoticed (2026-12-20).
+  end the transaction, `VACUUM`, or change `journal_mode`. `migrate` runs each file in
+  a savepoint and records it after: a `COMMIT`, `END`, or `ROLLBACK` in the file ends
+  the savepoint, so its `RELEASE` fails, even when the file begins a new transaction,
+  and `migrate` fails with `MISUSE`. What ran by then may be committed, but the file
+  isn't recorded, so the next start runs it again and fails as loudly. Recording the
+  file before it runs, and checking its row after, was tried and dropped: a `COMMIT`
+  in the file committed the row, so a failure after it left a file recorded that
+  never finished (2026-12-20).
 
   Two migrations may not share a time. drizzle-orm 1.0.0-rc.4 sorts the folders with
   `localeCompare`, which can order `_add1` and `_add_2` after the same time other than
