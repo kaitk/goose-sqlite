@@ -143,7 +143,9 @@ formatting commit; GitHub reads the file by itself.
      `BEGIN`, an inner failure undoing only its own rows, an outer failure undoing the
      inner ones, a statement left open across `ROLLBACK TO`, and an error after which
      SQLite ends the whole transaction, which stops the outer block. A `return` out of
-     the block leaves the connection in the transaction, and nothing commits after.
+     the block rolls back what it leaves, and the next transaction commits. A write
+     statement left unfinished in an inner block that fails or returns out, whose
+     savepoint SQLite then can't release, leaves the enclosing ones sound.
    - `test/threads/`: one writer and two read-only WAL readers, each on its own thread
      with its own connection: the writer commits while both readers hold read
      transactions, and each reader sees its snapshot until its transaction ends. Four

@@ -150,20 +150,27 @@ with its reason and the trade-off that matters. How the package works, for its u
   `BEGIN IMMEDIATE` avoids a deadlock that ends in `BUSY` (2026-10-19).
 - **A transaction inside another is a savepoint.** When the connection is already in a
   transaction, whether `transaction` or `exec(db, "BEGIN")` began it, `transaction`
-  runs `SAVEPOINT goose_sqlite`, the block, and `RELEASE goose_sqlite`. When the block
-  or the `RELEASE` fails, it runs `ROLLBACK TO goose_sqlite` and `RELEASE goose_sqlite`,
-  which undo only the inner block's changes, and returns the error; the outer
-  transaction goes on, and its own failure undoes the inner block's released changes
-  too. This is what Drizzle and other ORMs do, so a function that opens a transaction
+  runs a `SAVEPOINT`, the block, and the savepoint's `RELEASE`. When the block or the
+  `RELEASE` fails, it runs `ROLLBACK TO` and `RELEASE`, which undo only the inner
+  block's changes, and returns the error; the outer transaction goes on, and its own
+  failure undoes the inner block's released changes too. This is what Drizzle and other ORMs do, so a function that opens a transaction
   can be called from inside another. goose-postgres's task 004 takes the same rule,
   where a second `BEGIN` would only warn and go on inside the first transaction, so a
   program's transactions behave the same on either database.
 
-  One name serves every depth: SQLite's `ROLLBACK TO` and `RELEASE` take the most
-  recent savepoint of a name, which is the innermost transaction's. Numbering by
-  depth, as Drizzle does, would need a counter per connection, and `Db` is a flat
-  handle with none. A program's own savepoint named `goose_sqlite` would meet the
-  package's.
+  Each savepoint has a name of its own, `goose_sqlite_<n>`. SQLite refuses to release a
+  savepoint while a statement that writes is unfinished, such as an
+  `INSERT ... RETURNING` at a row, so a block that fails with one leaves its savepoint
+  open after the `ROLLBACK TO`. With one name for every depth, the enclosing
+  transaction's `ROLLBACK TO` then took that leftover, the most recent of the name, and
+  the outermost `COMMIT` kept the rows it had failed to undo. With its own name, a
+  rollback or release reaches its own savepoint and takes every one inside it along.
+  `<n>` comes from one counter in the shim, under the handle table's mutex: Goose
+  threads share no memory, a connection can cross them, and `Db` is a flat handle with
+  no place for a count. The cost is that lock and a formatted name per nested
+  transaction. Resetting the unfinished statement instead was rejected: a statement the
+  program prepared is the program's to reset. This replaces one name, `goose_sqlite`,
+  for every depth, of 2026-10-19 (2026-12-20).
 
   After an error for which SQLite ends the whole transaction, such as an
   `OR ROLLBACK` conflict or a full disk, the savepoint is gone with it, and the inner

@@ -1,0 +1,43 @@
+== the inner block fails
+a row: ok
+inner: -1 stop
+middle: -1 not 2 or 3
+the middle one fails: no error
+1 and 4 committed: 1 4 
+a row: ok
+inner: -1 stop
+a second inner one: no error
+a third, failing: -1 not 7
+middle: no error
+every other one succeeds: no error
+5 and 6 committed too: 1 4 5 6 
+a row: ok
+inner: -1 stop
+middle: 5 cannot release savepoint - SQL statements in progress
+still unfinished: 5 cannot commit transaction - SQL statements in progress
+out of the transaction: ok
+8 and 9 rolled back: 1 4 5 6 
+in the program's savepoint: -1 not 10 or 11
+the program's RELEASE commits: ok
+only 12 added: 1 4 5 6 12 
+== the inner block returns out
+a row: ok
+middle: -1 not 2 or 3
+the middle one fails: no error
+1 and 4 committed: 1 4 
+a row: ok
+a second inner one: no error
+a third, failing: -1 not 7
+middle: no error
+every other one succeeds: no error
+5 and 6 committed too: 1 4 5 6 
+a row: ok
+middle: 5 cannot release savepoint - SQL statements in progress
+still unfinished: 5 cannot commit transaction - SQL statements in progress
+out of the transaction: ok
+8 and 9 rolled back: 1 4 5 6 
+in the program's savepoint: -1 not 10 or 11
+the program's RELEASE commits: ok
+only 12 added: 1 4 5 6 12 
+closed: ok
+run: no error

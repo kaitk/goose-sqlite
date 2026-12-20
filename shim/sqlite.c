@@ -420,4 +420,16 @@ uint8_t sq_autocommit(int64_t db) {
     return h ? sqlite3_get_autocommit(h) != 0 : 1;
 }
 
+/* A number, from 1, for a savepoint's name, which no other savepoint of the
+   process has. Goose threads share no memory, and a connection can cross them,
+   so the count is here. */
+int64_t sq_savepoint(void) {
+    static int64_t last;
+    sqlite3_mutex *m = table_mutex();
+    sqlite3_mutex_enter(m);
+    int64_t n = ++last;
+    sqlite3_mutex_leave(m);
+    return n;
+}
+
 void sq_version(gs_rref out) { append_str(out, sqlite3_libversion()); }

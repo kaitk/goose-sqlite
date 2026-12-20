@@ -104,6 +104,7 @@ extern fn changes_c(db: i64) -> i64 = "sq_changes";
 extern fn last_insert_rowid_c(db: i64) -> i64 = "sq_last_insert_rowid";
 extern fn busy_timeout_c(db: i64, ms: i64) -> i32 = "sq_busy_timeout";
 extern fn autocommit_c(db: i64) -> bool = "sq_autocommit";
+extern fn savepoint_c() -> i64 = "sq_savepoint";
 extern fn version_c(out: u8[>..]&) = "sq_version";
 
 // Runs F, and returns an empty array when it returned, or the error that a
@@ -126,16 +127,18 @@ fn run<F>() -> Error[] {
 // "Transactions").
 fn transaction<F>(db: Db) -> Error[] {
     let nested = !autocommit_c(db.id);
-    // One name serves every depth: ROLLBACK TO and RELEASE take the most
-    // recent savepoint of the name, which is the innermost transaction's.
+    // Each savepoint has a name of its own. A RELEASE fails while a statement
+    // that writes is unfinished, so a rolled back savepoint can stay open, and
+    // under a shared name the enclosing transaction's ROLLBACK TO would stop
+    // at it.
+    let savepoint = if nested { savepoint_c() } else { 0 };
     let failed = run() {
-        exec(db, if nested { "SAVEPOINT goose_sqlite" } else { "BEGIN" });
-        // Cleared once F's changes are kept: after a RELEASE, a rollback would
-        // reach the enclosing transaction's savepoint.
+        if nested { exec(db, str("SAVEPOINT goose_sqlite_", savepoint)); } else { exec(db, "BEGIN"); }
+        // Cleared once F's changes are kept.
         var undo = true;
-        defer if undo { rollback(db, nested); };
+        defer if undo { rollback(db, savepoint); };
         for e in run(F) { fail(e.code, e.message); }
-        check(db.id, exec_c(db.id, if nested { "RELEASE goose_sqlite" } else { "COMMIT" }));
+        if nested { exec(db, str("RELEASE goose_sqlite_", savepoint)); } else { exec(db, "COMMIT"); }
         undo = false;
     };
     // Going on would run the outer block's later statements outside any
@@ -307,15 +310,16 @@ fn check_stmt(s, rc: i32) {
     check(db, rc);
 }
 
-// Rolls back what db's transaction holds, or with savepoint what the innermost
-// savepoint holds, and removes the savepoint. Does nothing outside a
-// transaction: SQLite has already rolled back the whole of it after some
-// errors.
-fn rollback(db: Db, savepoint: bool) {
+// Rolls back what db's transaction holds, or, unless savepoint is 0, what that
+// savepoint holds, those inside it included, and removes it. The savepoint
+// stays open, holding nothing, while a statement that writes is unfinished.
+// Does nothing outside a transaction: SQLite has already rolled back the whole
+// of it after some errors.
+fn rollback(db: Db, savepoint: i64) {
     if autocommit_c(db.id) { return; }
-    if savepoint {
-        exec_c(db.id, "ROLLBACK TO goose_sqlite");
-        exec_c(db.id, "RELEASE goose_sqlite");
+    if savepoint != 0 {
+        exec_c(db.id, str("ROLLBACK TO goose_sqlite_", savepoint));
+        exec_c(db.id, str("RELEASE goose_sqlite_", savepoint));
     } else {
         exec_c(db.id, "ROLLBACK");
     }

@@ -177,12 +177,15 @@ transaction that reads and then writes can fail with `BUSY` when it tries to tak
 lock; `busy_timeout` makes a connection wait for a lock rather than fail at once.
 
 A transaction inside another, whether `transaction` or `exec(db, "BEGIN")` began the
-outer one, is a savepoint: `SAVEPOINT goose_sqlite`, the block, and
-`RELEASE goose_sqlite`, which keeps the inner block's changes for the outer `COMMIT`.
-When the inner block or its `RELEASE` fails, `ROLLBACK TO goose_sqlite` undoes only
-the inner block's changes, the inner `transaction` returns the error, and the outer
-transaction goes on. When the outer one then fails, it undoes the inner changes too.
-Transactions nest to any depth, each undoing only its own.
+outer one, is a savepoint: `SAVEPOINT goose_sqlite_<n>`, the block, and
+`RELEASE goose_sqlite_<n>`, which keeps the inner block's changes for the outer
+`COMMIT`. `<n>` is a number no other savepoint of the process has. When the inner block
+or its `RELEASE` fails, `ROLLBACK TO goose_sqlite_<n>` undoes only the inner block's
+changes, the inner `transaction` returns the error, and the outer transaction goes on.
+When the outer one then fails, it undoes the inner changes too. Transactions nest to any
+depth, each undoing only its own. The program's own savepoints can have any name but
+`goose_sqlite_` and a number, in upper or lower case: SQLite compares savepoint names
+without regard to case.
 
 Some errors make SQLite end the whole transaction, savepoints and all: an `OR ROLLBACK`
 conflict clause, a full disk, or an I/O error. After one inside a nested transaction,
@@ -202,11 +205,12 @@ What `transaction` doesn't guard against:
   commits the rest, which is what it asked for; one that means to give up calls
   `fail`, or uses a nested `transaction`, whose failure undoes the inner block's
   changes.
-- **A savepoint of the program's own named `goose_sqlite` meets the package's.**
-  `ROLLBACK TO` and `RELEASE` take the most recent savepoint of a name, so with the
-  program's open inside a nested `transaction`, the package rolls back only to the
-  program's savepoint and releases that one, leaving its own open. Name your
-  savepoints anything else.
+- **A statement that writes, left unfinished, stops every commit.** SQLite fails each
+  `SAVEPOINT`, `RELEASE`, and `COMMIT` on the connection with `BUSY` while an
+  `INSERT ... RETURNING`, say, stands at a row. A rollback works, but doesn't finish the
+  statement. One the program prepared is its own to step to the end, `reset`, or
+  `finalize`, also when the block fails or returns out: `defer sqlite::finalize(s);`
+  after `prepare` covers every way out. `test/transactions/unfinished.goose` shows it.
 - **A nested block that catches the error SQLite ended the transaction after, and then
   returns out.** The rollback on the way out can't fail the enclosing block, which goes
   on outside any transaction until its own `COMMIT` fails.
