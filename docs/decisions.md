@@ -194,9 +194,20 @@ with its reason and the trade-off that matters. How the package works, for its u
 
   A coroutine may not hold a pending `defer` across a `yield` or a call of a coroutine
   (Goose spec §7.16, "At a yield", rule 4). If the package ever offers a coroutine API,
-  one that yields, the `defer` in `transaction`, and those in the functions `migrate`
-  calls, which finalize their statements, must be restructured, not carried over
-  (2026-12-20).
+  one that yields, the `defer` in `transaction`, the one in `query`, and those in the
+  functions `migrate` calls, which finalize their statements, must be restructured, not
+  carried over (2026-12-20).
+- **A query finishes its statement on every way out.** A `defer`, set before the first
+  bind, resets a kept statement and clears its bindings, or finalizes one that isn't
+  kept, when the block returns out, a `return ... from` passes through, or a bind fails,
+  as when the query ends or fails at a step. A statement that writes, left at a row,
+  made every later `COMMIT` on the connection fail with `BUSY` until the same SQL ran
+  again; one left after a failed bind kept its earlier values for the next query, or
+  kept the connection from closing. The `defer` runs before that of a `transaction`
+  around the query, so the savepoint can be released. The trade-off:
+  an error the statement would report only as it finishes is lost when the block leaves
+  early, since a `defer` can't fail its caller. This replaces leaving the statement
+  where it stopped until its next use (2026-12-20).
 - **The migrator reads and writes drizzle-orm's layout and table.** Folders named
   `yyyyMMddHHmmss_name` holding a `migration.sql`, and each applied file's name and
   SHA-256 in `__drizzle_migrations`, created with drizzle-orm's text: that of

@@ -147,12 +147,11 @@ sqlite::close(c);
   between queries.
 - The block reads the row's columns with `int`, `real`, `text`, `blob`, and
   `is_null`, as the `column_` calls do. A row is valid only inside the block.
-- A block that leaves the query early, by `return` or by failing the route around it,
-  leaves the statement where it stopped, holding its read until the statement's next
-  use resets it. Where the statement writes, as an `INSERT ... RETURNING` does, every
-  later `COMMIT` on the connection fails with `BUSY` until then, even after a
-  transaction around it has rolled back. A query that may stop early reads its rows
-  into variables instead.
+- A block may leave the query early, by `return`, `sqlite::fail`, or failing the route
+  around it: `query` resets or finalizes the statement on the way out, before a
+  `transaction` around it rolls back. Outside a transaction, an `INSERT ... RETURNING`
+  left at a row commits then, and an error it meets only as it finishes is lost, as
+  with `reset` (above): to be told of one, let the query run to its end.
 - `exec` runs `query` with an empty block and returns `changes`.
 - `close(c)` finalizes every statement `c` kept and closes `c.db`.
 
@@ -208,9 +207,10 @@ What `transaction` doesn't guard against:
 - **A statement that writes, left unfinished, stops every commit.** SQLite fails each
   `SAVEPOINT`, `RELEASE`, and `COMMIT` on the connection with `BUSY` while an
   `INSERT ... RETURNING`, say, stands at a row. A rollback works, but doesn't finish the
-  statement. One the program prepared is its own to step to the end, `reset`, or
-  `finalize`, also when the block fails or returns out: `defer sqlite::finalize(s);`
-  after `prepare` covers every way out. `test/transactions/unfinished.goose` shows it.
+  statement. `query` and `exec` on a `Conn` finish their own on every way out. One the
+  program prepared is its own to step to the end, `reset`, or `finalize`, also when the
+  block fails or returns out: `defer sqlite::finalize(s);` after `prepare` covers every
+  way out. `test/transactions/unfinished.goose` shows it.
 - **A nested block that catches the error SQLite ended the transaction after, and then
   returns out.** The rollback on the way out can't fail the enclosing block, which goes
   on outside any transaction until its own `COMMIT` fails.

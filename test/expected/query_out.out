@@ -1,0 +1,36 @@
+== return
+returned: 10
+the next transaction: no error
+not in a transaction: ok
+10 and 11 kept: 1 10 11 
+== return out of a transaction too
+returned: 20
+the next transaction: no error
+not in a transaction: ok
+20 and 21 rolled back: 1 2 10 11 
+== return out of an inner transaction
+returned: 30
+outer: no error
+30 and 31 rolled back: 1 2 3 4 10 11 
+== return from the program's catcher
+caught: 40
+the next transaction: no error
+not in a transaction: ok
+40 and 41 rolled back: 1 2 3 4 5 10 11 
+== fail
+the block fails: -1 not 50
+the query fails: 2067 UNIQUE constraint failed: t.n
+the next transaction: no error
+not in a transaction: ok
+nothing else inserted: 1 2 3 4 5 6 10 11 
+== a bind that fails
+two values for one parameter: 25 column index out of range
+the first value is gone: ok
+== a statement the Conn doesn't keep
+two values for one parameter: 25 column index out of range
+returned: 60
+the next transaction: no error
+not in a transaction: ok
+60 kept: 1 2 3 4 5 6 7 10 11 60 
+run: no error
+closed: ok

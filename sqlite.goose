@@ -375,52 +375,59 @@ fn blob(r: Row, i, out: u8[>..]&) { column_blob(r.s, i, out); }
 // real, a bool (1 or 0), bytes (bound as text), or NO_VALUE.
 fn query<F>(c: Conn&, sql) -> i64 {
     let s, kept = statement(c, sql);
-    return rows(c, s, kept, F);
+    defer finish(s, kept);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
     bind(s, 2, p2);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
     bind(s, 2, p2);
     bind(s, 3, p3);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
     bind(s, 2, p2);
     bind(s, 3, p3);
     bind(s, 4, p4);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
     bind(s, 2, p2);
     bind(s, 3, p3);
     bind(s, 4, p4);
     bind(s, 5, p5);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6) -> i64 {
     let s, kept = statement(c, sql);
+    defer finish(s, kept);
     bind(s, 1, p1);
     bind(s, 2, p2);
     bind(s, 3, p3);
     bind(s, 4, p4);
     bind(s, 5, p5);
     bind(s, 6, p6);
-    return rows(c, s, kept, F);
+    return rows(s, F);
 }
 
 // Runs sql, as query does, and returns the rows it changed.
@@ -464,8 +471,7 @@ fn statement(c: Conn&, sql) -> Stmt, bool {
     for k in c.statements {
         let end = c.ends[k] as i64;
         if end - start == sql.len && c.sql[start..end] == sql {
-            // A block that left an earlier query early, by return or a
-            // route's fail, left the statement where it stopped.
+            // It stands at a row when a query's block runs the same SQL.
             reset_c(c.stmts[k]);
             return Stmt { id: c.stmts[k] }, true;
         }
@@ -480,22 +486,23 @@ fn statement(c: Conn&, sql) -> Stmt, bool {
     return s, true;
 }
 
-// Steps s to its end, calling F with each row, and leaves it ready for the
-// next query: reset when c keeps it, finalized when not.
-fn rows<F>(c: Conn&, s: Stmt, kept: bool) -> i64 {
-    var n = 0;
-    let failed = run() {
-        while step(s) {
-            F(Row { s: s });
-            n++;
-        }
-    };
+// Ends a query's use of its statement, on every way out of the query, a bind
+// that fails included: one the Conn keeps is ready for the next query.
+fn finish(s: Stmt, kept: bool) {
     if kept {
         reset_c(s.id);
         clear_bindings_c(s.id);
     } else {
         finalize_c(s.id);
     }
-    for e in failed { fail(e.code, e.message); }
+}
+
+// Steps s to its end, calling F with each row.
+fn rows<F>(s: Stmt) -> i64 {
+    var n = 0;
+    while step(s) {
+        F(Row { s: s });
+        n++;
+    }
     return n;
 }
