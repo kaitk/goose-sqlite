@@ -81,6 +81,7 @@ extern fn exec_c(db: i64, sql: const u8[:]) -> i32 = "sq_exec";
 extern fn prepare_c(db: i64, sql: const u8[:], stmt: i64&, used: i64&) -> i32 = "sq_prepare";
 extern fn finalize_c(stmt: i64) -> i32 = "sq_finalize";
 extern fn reset_c(stmt: i64) -> i32 = "sq_reset";
+extern fn busy_c(stmt: i64) -> bool = "sq_busy";
 extern fn clear_bindings_c(stmt: i64) -> i32 = "sq_clear_bindings";
 extern fn db_of_c(stmt: i64) -> i64 = "sq_db_of";
 // Each index and ms crosses as an i64, and the shim checks its range before
@@ -335,8 +336,9 @@ fn rollback(db: Db, savepoint: i64) {
 //   };
 //   let n = sqlite::exec(c, "UPDATE t SET n = n + 1 WHERE id = ?", 7);
 //
-// Past STATEMENTS statements or STATEMENT_TEXT bytes of their SQL, a query
-// prepares its SQL each time and finalizes it after.
+// Past STATEMENTS statements or STATEMENT_TEXT bytes of their SQL, and inside
+// the block of a query of the same SQL, a query prepares its SQL each time and
+// finalizes it after.
 let STATEMENTS = 32;
 let STATEMENT_TEXT = 8192;
 
@@ -465,14 +467,16 @@ fn bind(s: Stmt, i, v: bool) { bind_i64(s, i, if v { 1 } else { 0 }); }
 fn bind(s: Stmt, i, v: const u8[:]) { bind_text(s, i, v); }
 fn bind(s: Stmt, i, v: Null) { bind_null(s, i); }
 
-// c's statement for sql, prepared now if c has none, and whether c keeps it.
+// A statement for sql, ready to bind, and whether c keeps it: c's own, prepared
+// now if c has none, or one that isn't kept when c is full or its own is in use.
 fn statement(c: Conn&, sql) -> Stmt, bool {
     var start = 0;
     for k in c.statements {
         let end = c.ends[k] as i64;
         if end - start == sql.len && c.sql[start..end] == sql {
-            // It stands at a row when a query's block runs the same SQL.
-            reset_c(c.stmts[k]);
+            // finish resets a kept statement, so one at a row is an enclosing
+            // query's, whose block runs the same SQL.
+            if busy_c(c.stmts[k]) { return prepare(c.db, sql), false; }
             return Stmt { id: c.stmts[k] }, true;
         }
         start = end;

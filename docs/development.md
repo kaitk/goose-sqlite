@@ -138,7 +138,8 @@ formatting commit; GitHub reads the file by itself.
      finalized `Stmt` or a closed `Db`, whose calls fail with `MISUSE` or read as
      nothing; an error that only stepping to the end reports, and the insert a reset
      at the first row loses; a query whose block returns out or fails at its first row,
-     or whose bind fails, after which transactions commit and the `Conn` closes; and the README's cleanup
+     or whose bind fails, after which transactions commit and the `Conn` closes; a
+     query inside another of the same SQL, where each sees all of its rows; and the README's cleanup
      pattern on an error path.
    - `test/transactions/`: a transaction commits, rolls back when a call in it fails
      or it calls `fail`, and nests as savepoints: three deep, inside an `exec`'s

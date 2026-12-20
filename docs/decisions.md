@@ -208,6 +208,13 @@ with its reason and the trade-off that matters. How the package works, for its u
   an error the statement would report only as it finishes is lost when the block leaves
   early, since a `defer` can't fail its caller. This replaces leaving the statement
   where it stopped until its next use (2026-12-20).
+
+  A query inside the block of one with the same SQL gets a statement of its own, which
+  isn't kept. The two shared the kept one, so the inner query reset the outer, which
+  began again with its parameters NULL, and ended early or never. Since every query
+  resets its statement, a kept one at a row (`sqlite3_stmt_busy`) is in use by an
+  enclosing query. The cost is a prepare for each such inner query, and that check for
+  each use of a kept statement (2026-12-20).
 - **The migrator reads and writes drizzle-orm's layout and table.** Folders named
   `yyyyMMddHHmmss_name` holding a `migration.sql`, and each applied file's name and
   SHA-256 in `__drizzle_migrations`, created with drizzle-orm's text: that of

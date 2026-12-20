@@ -139,8 +139,9 @@ sqlite::close(c);
 ```
 
 - `query` finds the statement whose SQL is the same bytes, or prepares one and keeps
-  it, up to 32 statements and 8 KiB of their SQL; past either, it prepares the SQL
-  each time and finalizes it after. It binds the parameters in order, from 1: an
+  it, up to 32 statements and 8 KiB of their SQL. Past either, and inside the block of
+  a query of the same SQL, whose statement is in use, it prepares the SQL each time and
+  finalizes it after. It binds the parameters in order, from 1: an
   `i64`, an `f64`, a `bool` as 1 or 0, text as a `u8[:]`, or `sqlite::NO_VALUE` for
   NULL. It steps the statement to its end, calling the block with each row, and then
   resets it and clears its bindings, so a kept statement holds no read snapshot

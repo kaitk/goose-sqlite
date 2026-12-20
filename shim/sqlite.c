@@ -254,6 +254,12 @@ int32_t sq_reset(int64_t stmt) {
     return s ? sqlite3_reset(s) : SQLITE_MISUSE;
 }
 
+/* Whether the statement stands at a row: stepped, and neither done nor reset. */
+uint8_t sq_busy(int64_t stmt) {
+    sqlite3_stmt *s = stmt_of(stmt);
+    return s ? sqlite3_stmt_busy(s) != 0 : 0;
+}
+
 int32_t sq_clear_bindings(int64_t stmt) {
     sqlite3_stmt *s = stmt_of(stmt);
     return s ? sqlite3_clear_bindings(s) : SQLITE_MISUSE;
