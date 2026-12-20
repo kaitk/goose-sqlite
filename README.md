@@ -146,8 +146,9 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
 - **Migrations**, with `import sqlite.migrate;` and goose-hash declared in the root
   file: `migrate(db, migrations)` applies the `Migration { name, sql }`s not yet
   recorded, in one transaction, and returns how many; `sql` is usually
-  `embed_file("migrations/<name>/migration.sql")`. It refuses a recorded migration
-  that changed or is gone ([architecture](docs/architecture.md#migrations)).
+  `embed_file("migrations/<name>/migration.sql")`. It refuses a history that isn't
+  the list's first migrations, unchanged. Set a `busy_timeout` first
+  ([architecture](docs/architecture.md#migrations)).
 
 ## Build times
 

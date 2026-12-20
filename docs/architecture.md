@@ -163,8 +163,8 @@ enclosing block (below).
 
 **Never `return` out of a transaction's block,** nor leave it by any other way than its
 end, a call that fails, or `sqlite::fail`. A block's `return` returns from the
-function around the block, past the `COMMIT` and the `ROLLBACK` both, and Goose has no
-way to run them on the way out ([findings](goose-findings.md#a-function-that-takes-a-block-cant-run-cleanup-when-the-block-returns-out)).
+function around the block, past the `COMMIT` and the `ROLLBACK` both, and
+`transaction` doesn't run either on the way out yet, though Goose's `defer` now could.
 The connection then stays in the transaction: every later `transaction` on it is a
 savepoint inside that one, and nothing commits until the program ends it with
 `exec(db, "COMMIT")` or `"ROLLBACK"`. To leave early, set a variable and let the block
@@ -227,14 +227,24 @@ let MIGRATIONS = [
 ];
 
 // inside sqlite::run, on the writer's connection
+sqlite::busy_timeout(db, 5000);
 let applied = sqlite::migrate(db, MIGRATIONS);
 ```
 
+Set a `busy_timeout` before `migrate`: a program that starts while another holds the
+write lock, migrating, otherwise fails with `BUSY` at once.
+
 The layout is drizzle-kit's: a folder per migration, named by its time in UTC,
-`yyyyMMddHHmmss`, and a name, holding a `migration.sql` whose statements
-`--> statement-breakpoint` lines may separate. `embed_file` compiles each file into the
+`yyyyMMddHHmmss`, and a name, holding a `migration.sql`. `migrate` runs each file
+whole, as one `exec`: each statement ends in `;`, and SQLite reads drizzle-kit's
+`--> statement-breakpoint` lines as comments. `embed_file` compiles each file into the
 program, so it needs no files at run time. The list is in the order of the names, which
 `migrate` checks.
+
+A migration must not control the transaction it runs in: no `BEGIN`, `COMMIT`, `END`,
+or `ROLLBACK`, no `VACUUM`, and no change of `journal_mode`. `migrate` fails, naming the
+file, when the connection has left the transaction after one, but what ran before it
+may be committed by then.
 
 `migrate` records each migration it applies in `__drizzle_migrations`, as drizzle-orm's
 SQLite migrator does: the name, the SHA-256 of the file's bytes in hex, the folder's time
@@ -244,16 +254,18 @@ opens in the other, and each skips what the other applied.
 
 A run goes like this:
 
-1. Refuse, before anything, a name that doesn't start with its time, a list out of
+1. Refuse, before anything, a name that doesn't start with a real time, a list out of
    order, or a call inside a transaction, where SQLite ignores `foreign_keys`.
 2. Turn foreign keys off, and `BEGIN IMMEDIATE`, so a rebuilt table (create, copy,
    drop, rename, SQLite's way to change a column) doesn't cascade a delete to its
    children or fail on them.
-3. Refuse a recorded migration that is no longer in the list, or whose file changed:
-   every such migration is listed in the error. A mistake is fixed by a new migration,
+3. Refuse unless the recorded rows, by id, are the list's first migrations, in its
+   order, each once, with its file unchanged: a row no longer in the list, a file that
+   changed, a row recorded twice, a row with no name, and a migration skipped while a
+   later one ran are each listed in the error. A mistake is fixed by a new migration,
    never by editing one that ran.
-4. Apply each migration not recorded, one breakpoint-separated part at a time, and
-   record it. An error names the migration.
+4. Apply the rest of the list, each file whole, and record each. An error names the
+   migration.
 5. When it applied any, run `PRAGMA foreign_key_check`, and fail with `CONSTRAINT` at
    the first row whose key points nowhere. A broken key from before doesn't stop a
    start that applies nothing.
@@ -262,6 +274,8 @@ A run goes like this:
 Every migration of a run commits together, or none does: any failure rolls back the
 whole run, and the database is as it was. `migrate` returns how many it applied, and
 fails as any call does, with SQLite's error or with `FAILED` and a message of its own.
+When the `ROLLBACK` or restoring `foreign_keys` fails too, the error keeps the first
+failure's code and appends the second's message.
 
 ## Threads
 

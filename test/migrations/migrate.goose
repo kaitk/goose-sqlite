@@ -1,6 +1,7 @@
-// The migrator applies the migrations in order, splitting each at its
-// breakpoints, records each with drizzle-orm's hash and times, skips the
-// recorded ones on the next start, and leaves foreign_keys as it found it.
+// The migrator applies the migrations in order, each file whole, with its
+// breakpoint lines as comments, records each with drizzle-orm's hash and
+// times, skips the recorded ones on the next start, and leaves foreign_keys
+// as it found it.
 import std;
 import sqlite from "../../";
 import sqlite.migrate;

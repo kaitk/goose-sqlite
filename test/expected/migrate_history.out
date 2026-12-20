@@ -1,0 +1,20 @@
+applied: 2
+migrate: -1 migrate: the recorded migrations don't match the list:
+  20260102000000_b: not applied, but a later migration was
+tables: 3
+closed: ok
+a gap: no error
+applied: 1
+migrate: -1 migrate: the recorded migrations don't match the list:
+  20260101000000_a: recorded twice
+closed: ok
+recorded twice: no error
+applied: 1
+migrate: -1 migrate: the recorded migrations don't match the list:
+  the row of id 2: no name
+closed: ok
+no name: no error
+migrate: 1 table __drizzle_migrations has no column named applied_at
+not in a transaction: ok
+closed: ok
+a history table with no applied_at: no error

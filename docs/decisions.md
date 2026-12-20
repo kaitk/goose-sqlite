@@ -177,8 +177,8 @@ with its reason and the trade-off that matters. How the package works, for its u
   in a `run` (2026-10-19). This replaces "The transaction helper is
   deferred, and doesn't nest" of 2026-10-19, where the inner `BEGIN` failed.
 - **The migrator reads and writes drizzle-orm's layout and table.** Folders named
-  `yyyyMMddHHmmss_name` holding a `migration.sql`, split at `--> statement-breakpoint`,
-  and each applied file's name and SHA-256 in `__drizzle_migrations`, created with
+  `yyyyMMddHHmmss_name` holding a `migration.sql`, and each applied file's name and
+  SHA-256 in `__drizzle_migrations`, created with
   drizzle-orm's text. snowtime-native's `migrations.rs` does the same, and its rules
   are taken whole: foreign keys off around the run and `foreign_key_check` before
   `COMMIT`, a recorded file that changed or is gone refuses the start, and roll
@@ -191,6 +191,24 @@ with its reason and the trade-off that matters. How the package works, for its u
   failed start leaves the database as it was, never part-way along. The trade-off is
   that a later migration's failure also undoes the earlier ones of the same run, which
   then run again on the next start.
+
+  Each file runs whole, in one `exec`, rather than split at `--> statement-breakpoint`
+  as drizzle-orm splits it. SQLite runs every statement of the text, and reads the
+  marker lines as comments; a split by searching for the marker's bytes would also cut
+  a comment or a string literal that holds the marker, and run what follows it. The
+  trade-off: each statement must end in `;`, as drizzle-kit writes them. A file must not
+  end the transaction, `VACUUM`, or change `journal_mode`; `migrate` fails when the
+  connection has left the transaction after a file, though what ran by then may be
+  committed (2026-12-20).
+
+  The recorded rows, by id, must be the list's first migrations, in its order, each
+  once and named. drizzle-orm applies any migration whose name it hasn't recorded, so
+  one merged in with an earlier time than the last applied runs later out of order;
+  `migrate` refuses that gap instead, so the database's history is the list's. The
+  trade-off: such a migration is renamed to a later time before it ships, and a
+  database where drizzle-orm applied one out of order doesn't open here. drizzle-orm
+  names every row when it adds the `name` column, so a row with no name is a fault,
+  not a legacy row (2026-12-20).
 
   The files are a list the program compiles in with `embed_file`, not a directory
   read at run time, so a deployed program carries its schema and needs no files beside

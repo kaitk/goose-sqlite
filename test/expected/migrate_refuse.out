@@ -1,11 +1,21 @@
 applied: 2
-the first, edited: -1 migrate: applied migrations changed; restore them and add a new one instead:
-  20260101000000_first: edited after it was applied
-the second, gone: -1 migrate: applied migrations changed; restore them and add a new one instead:
+the first, edited: -1 migrate: the recorded migrations don't match the list:
+  20260101000000_first: edited after it was applied; restore it, and add a new migration instead
+the second, gone: -1 migrate: the recorded migrations don't match the list:
   20260102000000_second: applied, but no longer among the migrations
 out of order: -1 migrate: 20260102000000_second is out of order, after 20260103000000_third
 twice: -1 migrate: 20260102000000_second is out of order, after 20260102000000_second
 no time: -1 migrate: 2026_third doesn't start with yyyyMMddHHmmss
+20260231000000_x: -1 migrate: 20260231000000_x doesn't start with a real yyyyMMddHHmmss time
+20250229000000_x: -1 migrate: 20250229000000_x doesn't start with a real yyyyMMddHHmmss time
+21000229000000_x: -1 migrate: 21000229000000_x doesn't start with a real yyyyMMddHHmmss time
+20261301000000_x: -1 migrate: 20261301000000_x doesn't start with a real yyyyMMddHHmmss time
+20260100000000_x: -1 migrate: 20260100000000_x doesn't start with a real yyyyMMddHHmmss time
+20260431000000_x: -1 migrate: 20260431000000_x doesn't start with a real yyyyMMddHHmmss time
+20260301240000_x: -1 migrate: 20260301240000_x doesn't start with a real yyyyMMddHHmmss time
+20260301006000_x: -1 migrate: 20260301006000_x doesn't start with a real yyyyMMddHHmmss time
+20260301000060_x: -1 migrate: 20260301000060_x doesn't start with a real yyyyMMddHHmmss time
+leap days: -1 migrate: 2029_x doesn't start with yyyyMMddHHmmss
 in a transaction: 21 migrate: inside a transaction
 tables: a, b, and the record: 3
 the third, applied: 1

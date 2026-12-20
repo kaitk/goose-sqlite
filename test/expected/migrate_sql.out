@@ -1,0 +1,17 @@
+applied: 2
+t, kept: 1
+the literal: a;
+--> statement-breakpoint
+b
+closed: ok
+markers as text: no error
+migrate: 21 20260103000000_commits: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+not in a transaction: ok
+foreign_keys after: 1
+closed: ok
+a COMMIT in a file: no error
+migrate: 21 20260103000000_rolls_back: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+not in a transaction: ok
+tables: 0
+closed: ok
+a ROLLBACK in a file: no error

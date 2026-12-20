@@ -8,6 +8,7 @@
 //       sqlite::Migration { name: "20260101000000_init",
 //                           sql: embed_file("migrations/20260101000000_init/migration.sql") },
 //   ];
+//   sqlite::busy_timeout(db, 5000);
 //   let applied = sqlite::migrate(db, MIGRATIONS);    // inside sqlite::run
 //
 // Its own module, so a program that doesn't migrate needs no goose-hash.
@@ -19,20 +20,21 @@ import .sqlite;
 import hash from "github.com/kaitk/goose-hash@v0.0.6";
 
 // One migration: its folder's name, which starts with its yyyyMMddHHmmss
-// time in UTC, and its migration.sql, whose statements
-// `--> statement-breakpoint` lines may separate.
+// time in UTC, and its migration.sql, which runs whole: each statement ends
+// in `;`, and SQLite reads drizzle-kit's `--> statement-breakpoint` lines as
+// comments. It must not control the transaction (BEGIN, COMMIT, END,
+// ROLLBACK), VACUUM, or change journal_mode.
 struct Migration { name: const u8[:], sql: const u8[:] }
-
-let BREAKPOINT = "--> statement-breakpoint";
 
 // Applies the migrations db hasn't recorded, in the order given, which must
 // be by name, and returns how many it applied. All of them run in one
 // immediate transaction, with foreign keys off, and a foreign_key_check
 // before COMMIT; any failure rolls back every one. Fails, and applies none,
-// when a recorded migration is missing from the list or its SQL changed
-// since: a mistake is fixed by a new migration, never by editing one.
-// Restores foreign_keys as it found it. Runs outside a transaction, since
-// SQLite ignores foreign_keys inside one.
+// unless the recorded migrations are the list's first ones, unchanged: a
+// mistake is fixed by a new migration, never by editing one. Restores
+// foreign_keys as it found it. Runs outside a transaction, since SQLite
+// ignores foreign_keys inside one. Set a busy_timeout on db first, or a
+// program that starts while another migrates fails with BUSY at once.
 fn migrate(db: Db, migrations) -> i64 {
     if in_transaction(db) { fail(MISUSE, "migrate: inside a transaction"); }
     var last: const u8[:] = "";
@@ -41,123 +43,148 @@ fn migrate(db: Db, migrations) -> i64 {
         if compare(m.name, last) <= 0 { fail(str("migrate: ", m.name, " is out of order, after ", last)); }
         last = m.name;
     }
-    let s = prepare(db, "PRAGMA foreign_keys");
-    step(s);
-    let foreign_keys = column_i64(s, 0) != 0;
-    finalize(s);
+    let foreign_keys = first_i64(db, "PRAGMA foreign_keys") != 0;
     exec(db, "PRAGMA foreign_keys = OFF");
     var applied = 0;
     let failed = run() {
         exec(db, "BEGIN IMMEDIATE");
         let failed_apply = run() { applied = apply_migrations(db, migrations); };
-        for e in failed_apply {
-            rollback(db, false);
-            fail(e.code, e.message);
-        }
+        for e in failed_apply { fail(e.code, str(e.message, rolled_back(db))); }
         let rc = exec_c(db.id, "COMMIT");
         if rc != OK {
             var msg: u8[>..] = [];
             message(db.id, rc, msg);
-            rollback(db, false);
-            fail(rc, msg);
+            fail(rc, str(msg, rolled_back(db)));
         }
     };
-    if foreign_keys { exec_c(db.id, "PRAGMA foreign_keys = ON"); }
-    for e in failed { fail(e.code, e.message); }
+    var restore_rc = OK;
+    var restore_msg: u8[>..] = [];
+    if foreign_keys {
+        restore_rc = exec_c(db.id, "PRAGMA foreign_keys = ON");
+        if restore_rc != OK { message(db.id, restore_rc, restore_msg); }
+    }
+    for e in failed {
+        if restore_rc != OK { fail(e.code, str(e.message, "; restoring foreign_keys then failed: ", restore_msg)); }
+        fail(e.code, e.message);
+    }
+    if restore_rc != OK { fail(restore_rc, str("migrate: restoring foreign_keys: ", restore_msg)); }
     return applied;
 }
 
+// Rolls back db's transaction, unless SQLite has already, and returns what to
+// append to the error that caused it: nothing, or why the rollback failed.
+fn rolled_back(db: Db) -> u8[>..] {
+    var out: u8[>..] = [];
+    if autocommit_c(db.id) { return out; }
+    let rc = exec_c(db.id, "ROLLBACK");
+    if rc != OK {
+        format(out, "; ROLLBACK then failed: ");
+        message(db.id, rc, out);
+    }
+    return out;
+}
+
+// The first column of sql's first row.
+fn first_i64(db: Db, sql) -> i64 {
+    let s = prepare(db, sql);
+    defer finalize(s);
+    step(s);
+    return column_i64(s, 0);
+}
+
 fn apply_migrations(db: Db, migrations) -> i64 {
-    let table = prepare(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'");
-    let exists = step(table);
-    finalize(table);
-    if exists {
-        let named = prepare(db, "SELECT count(*) FROM pragma_table_info('__drizzle_migrations') WHERE name = 'name'");
-        step(named);
-        let has_name = column_i64(named, 0) > 0;
-        finalize(named);
-        if !has_name { fail("migrate: __drizzle_migrations predates drizzle-kit's named migrations"); }
+    if first_i64(db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'") > 0 {
+        if first_i64(db, "SELECT count(*) FROM pragma_table_info('__drizzle_migrations') WHERE name = 'name'") == 0 {
+            fail("migrate: __drizzle_migrations predates drizzle-kit's named migrations");
+        }
     } else {
         // drizzle-orm's text, whitespace included, so either program leaves
         // the same schema.
         exec(db, "CREATE TABLE \"__drizzle_migrations\" (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\thash text NOT NULL,\n\t\t\tcreated_at numeric,\n\t\t\tname text,\n\t\t\tapplied_at TEXT\n\t\t)");
     }
+    let recorded = check_recorded(db, migrations);
 
-    var problems: u8[>..] = [];
-    let recorded = prepare(db, "SELECT name, hash FROM __drizzle_migrations WHERE name IS NOT NULL ORDER BY id");
-    let failed_read = run() {
-        while step(recorded) {
-            var name: u8[>..] = [];
-            var sum:  u8[>..] = [];
-            column_text(recorded, 0, name);
-            column_text(recorded, 1, sum);
-            var found = false;
-            for m in migrations {
-                if m.name == name {
-                    found = true;
-                    if hex_sha256(m.sql) != sum { format(problems, "\n  ", name, ": edited after it was applied"); }
-                }
-            }
-            if !found { format(problems, "\n  ", name, ": applied, but no longer among the migrations"); }
-        }
-    };
-    finalize(recorded);
-    for e in failed_read { fail(e.code, e.message); }
-    if problems.len > 0 {
-        fail(str("migrate: applied migrations changed; restore them and add a new one instead:", problems));
-    }
-
-    let ran = prepare(db, "SELECT 1 FROM __drizzle_migrations WHERE name = ?");
-    let record = prepare(db, "INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at) VALUES (?, ?, ?, ?)");
     var applied = 0;
-    let failed_apply = run() {
-        for m in migrations {
-            bind_text(ran, 1, m.name);
-            let done = step(ran);
-            reset(ran);
-            if !done {
-                let failed_sql = run() {
-                    var rest = m.sql;
-                    while rest.len > 0 {
-                        let at = find(rest, BREAKPOINT);
-                        if at < 0 {
-                            exec(db, rest);
-                            rest = rest[rest.len..];
-                        } else {
-                            exec(db, rest[..at]);
-                            rest = rest[at + BREAKPOINT.len..];
-                        }
-                    }
-                };
-                for e in failed_sql { fail(e.code, str(m.name, ": ", e.message)); }
-                bind_text(record, 1, hex_sha256(m.sql));
-                bind_i64(record, 2, folder_millis(m.name));
-                bind_text(record, 3, m.name);
-                bind_text(record, 4, iso_time(time_ns() / 1000000));
-                while step(record) {}
-                reset(record);
-                applied++;
+    let record = prepare(db, "INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at) VALUES (?, ?, ?, ?)");
+    defer finalize(record);
+    for m in migrations[recorded..] {
+        let failed = run() {
+            exec(db, m.sql);
+            if !in_transaction(db) {
+                fail(MISUSE, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK");
             }
-        }
-        // Only when something ran, so rows that broke a key before can't
-        // stop a start that changes nothing.
-        if applied > 0 {
-            let check = prepare(db, "PRAGMA foreign_key_check");
+            bind_text(record, 1, hex_sha256(m.sql));
+            bind_i64(record, 2, folder_millis(m.name));
+            bind_text(record, 3, m.name);
+            bind_text(record, 4, iso_time(time_ns() / 1000000));
+            while step(record) {}
+            reset(record);
+        };
+        for e in failed { fail(e.code, str(m.name, ": ", e.message)); }
+        applied++;
+    }
+    // Only when something ran, so rows that broke a key before can't stop a
+    // start that changes nothing.
+    if applied > 0 {
+        let check = prepare(db, "PRAGMA foreign_key_check");
+        defer finalize(check);
+        if step(check) {
             var violation: u8[>..] = [];
-            if step(check) {
-                format(violation, "migrate: foreign_key_check: a row of ");
-                column_text(check, 0, violation);
-                format(violation, " refers to a missing row of ");
-                column_text(check, 2, violation);
-            }
-            finalize(check);
-            if violation.len > 0 { fail(CONSTRAINT, violation); }
+            format(violation, "migrate: foreign_key_check: a row of ");
+            column_text(check, 0, violation);
+            format(violation, " refers to a missing row of ");
+            column_text(check, 2, violation);
+            fail(CONSTRAINT, violation);
         }
-    };
-    finalize(ran);
-    finalize(record);
-    for e in failed_apply { fail(e.code, e.message); }
+    }
     return applied;
+}
+
+// Checks that the recorded rows, by id, are the list's first migrations, in
+// its order, each once and unchanged, and returns how many there are. drizzle
+// names every row: it fills in the names of rows from before its named
+// migrations when it adds the column.
+fn check_recorded(db: Db, migrations) -> i64 {
+    var problems: u8[>..]   = [];
+    var seen:     bool[>..] = [];
+    for m in migrations { seen.push(false); }
+    var recorded = 0;
+    let rows = prepare(db, "SELECT id, name, hash FROM __drizzle_migrations ORDER BY id");
+    defer finalize(rows);
+    while step(rows) {
+        if is_null(rows, 1) {
+            format(problems, "\n  the row of id ", column_i64(rows, 0), ": no name");
+            continue;
+        }
+        var name: u8[>..] = [];
+        var sum:  u8[>..] = [];
+        column_text(rows, 1, name);
+        column_text(rows, 2, sum);
+        var at = -1;
+        for m, i in migrations {
+            if m.name == name { at = i; }
+        }
+        if at < 0 {
+            format(problems, "\n  ", name, ": applied, but no longer among the migrations");
+        } else if seen[at] {
+            format(problems, "\n  ", name, ": recorded twice");
+        } else {
+            seen[at] = true;
+            if hex_sha256(migrations[at].sql) != sum {
+                format(problems, "\n  ", name, ": edited after it was applied; restore it, and add a new migration instead");
+            }
+            if at < recorded {
+                format(problems, "\n  ", name, ": applied after a later migration");
+            } else {
+                recorded = at + 1;
+            }
+        }
+    }
+    for i in recorded {
+        if !seen[i] { format(problems, "\n  ", migrations[i].name, ": not applied, but a later migration was"); }
+    }
+    if problems.len > 0 { fail(str("migrate: the recorded migrations don't match the list:", problems)); }
+    return recorded;
 }
 
 fn hex_sha256(text: const u8[:]) -> u8[>..] {
@@ -172,7 +199,7 @@ fn hex_sha256(text: const u8[:]) -> u8[>..] {
 }
 
 // drizzle-orm's created_at: the name's leading yyyyMMddHHmmss as
-// milliseconds since 1970, in UTC.
+// milliseconds since 1970, in UTC. Fails unless it is a real time.
 fn folder_millis(name) -> i64 {
     if name.len < 14 { fail(str("migrate: ", name, " doesn't start with yyyyMMddHHmmss")); }
     for c in name[..14] {
@@ -183,8 +210,22 @@ fn folder_millis(name) -> i64 {
         for c in name[from..to] { n = n * 10 + (c - '0') as i64; }
         return n;
     }
-    let days = days_from_civil(part(0, 4), part(4, 6), part(6, 8));
-    return days * 86400000 + part(8, 10) * 3600000 + part(10, 12) * 60000 + part(12, 14) * 1000;
+    let year = part(0, 4);
+    let month = part(4, 6);
+    let day = part(6, 8);
+    let hour = part(8, 10);
+    let minute = part(10, 12);
+    let second = part(12, 14);
+    if month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) || hour > 23 || minute > 59 || second > 59 {
+        fail(str("migrate: ", name, " doesn't start with a real yyyyMMddHHmmss time"));
+    }
+    return days_from_civil(year, month, day) * 86400000 + hour * 3600000 + minute * 60000 + second * 1000;
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    if month == 2 { return if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }; }
+    if month == 4 || month == 6 || month == 9 || month == 11 { return 30; }
+    return 31;
 }
 
 // The days from 1970-01-01 to a date of the proleptic Gregorian calendar,
