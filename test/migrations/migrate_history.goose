@@ -1,6 +1,7 @@
 // The migrator refuses a history that isn't the list's first migrations, each
-// once: a gap, a row recorded twice, and a row with no name. A failure
-// finalizes the statements it prepared, so the connection still closes.
+// once: a gap, rows in reverse, a row recorded twice, and a row with no
+// name. A failure finalizes the statements it prepared, so the connection
+// still closes.
 import std;
 import sqlite from "../../";
 import sqlite.migrate;
@@ -26,6 +27,14 @@ fn main() {
         check::eq("applied", sqlite::migrate(db, [A, C]), 2);
         check::errors("migrate", sqlite::run() { sqlite::migrate(db, [A, B, C]); });
         check::eq("tables", int(db, "SELECT count(*) FROM sqlite_master WHERE type = 'table'"), 3);
+        check::that("closed", sqlite::close(db));
+    });
+    check::remove_db(path);
+    check::errors("recorded in reverse", sqlite::run() {
+        let db = sqlite::open(path);
+        check::eq("applied", sqlite::migrate(db, [A, B]), 2);
+        sqlite::exec(db, "UPDATE __drizzle_migrations SET id = id + 10 WHERE name = '20260101000000_a'");
+        check::errors("migrate", sqlite::run() { sqlite::migrate(db, [A, B, C]); });
         check::that("closed", sqlite::close(db));
     });
     check::remove_db(path);

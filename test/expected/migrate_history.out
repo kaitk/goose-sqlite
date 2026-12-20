@@ -4,6 +4,11 @@ migrate: -1 migrate: the recorded migrations don't match the list:
 tables: 3
 closed: ok
 a gap: no error
+applied: 2
+migrate: -1 migrate: the recorded migrations don't match the list:
+  20260101000000_a: applied after a later migration
+closed: ok
+recorded in reverse: no error
 applied: 1
 migrate: -1 migrate: the recorded migrations don't match the list:
   20260101000000_a: recorded twice

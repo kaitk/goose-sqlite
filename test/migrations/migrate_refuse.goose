@@ -1,6 +1,6 @@
 // The migrator refuses, and applies nothing, when a recorded migration changed
-// or is gone, when the list is out of order or a name has no real time, and
-// when it is called inside a transaction.
+// or is gone, when the list is out of order, two names share a time, or a
+// name has no real time, and when it is called inside a transaction.
 import std;
 import sqlite from "../../";
 import sqlite.migrate;
@@ -34,6 +34,14 @@ fn main() {
         check::errors("the second, gone", sqlite::run() { sqlite::migrate(db, [FIRST, THIRD]); });
         check::errors("out of order", sqlite::run() { sqlite::migrate(db, [FIRST, THIRD, SECOND]); });
         check::errors("twice", sqlite::run() { sqlite::migrate(db, [FIRST, SECOND, SECOND]); });
+        check::errors("the same time", sqlite::run() {
+            sqlite::migrate(db, [
+                FIRST,
+                SECOND,
+                sqlite::Migration { name: "20260103000000_add1", sql: "" },
+                sqlite::Migration { name: "20260103000000_add_2", sql: "" },
+            ]);
+        });
         check::errors("no time", sqlite::run() {
             sqlite::migrate(db, [FIRST, SECOND, sqlite::Migration { name: "2026_third", sql: "" }]);
         });

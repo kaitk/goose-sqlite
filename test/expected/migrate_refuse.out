@@ -5,6 +5,7 @@ the second, gone: -1 migrate: the recorded migrations don't match the list:
   20260102000000_second: applied, but no longer among the migrations
 out of order: -1 migrate: 20260102000000_second is out of order, after 20260103000000_third
 twice: -1 migrate: 20260102000000_second is out of order, after 20260102000000_second
+the same time: -1 migrate: 20260103000000_add_2 has the same time as 20260103000000_add1
 no time: -1 migrate: 2026_third doesn't start with yyyyMMddHHmmss
 20260231000000_x: -1 migrate: 20260231000000_x doesn't start with a real yyyyMMddHHmmss time
 20250229000000_x: -1 migrate: 20250229000000_x doesn't start with a real yyyyMMddHHmmss time

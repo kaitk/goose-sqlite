@@ -178,17 +178,20 @@ with its reason and the trade-off that matters. How the package works, for its u
   deferred, and doesn't nest" of 2026-10-19, where the inner `BEGIN` failed.
 - **The migrator reads and writes drizzle-orm's layout and table.** Folders named
   `yyyyMMddHHmmss_name` holding a `migration.sql`, and each applied file's name and
-  SHA-256 in `__drizzle_migrations`, created with
-  drizzle-orm's text. snowtime-native's `migrations.rs` does the same, and its rules
-  are taken whole: foreign keys off around the run and `foreign_key_check` before
-  `COMMIT`, a recorded file that changed or is gone refuses the start, and roll
+  SHA-256 in `__drizzle_migrations`, created with drizzle-orm's text: that of
+  `1.0.0-rc.4`'s libsql migrator, the driver snowtime uses, whose columns are indented
+  a tab less than its other drivers'. snowtime-native's `migrations.rs` does the same,
+  and its rules are taken whole: foreign keys off around the run and
+  `foreign_key_check` before `COMMIT`, a recorded file that changed or is gone refuses
+  the start, and roll
   forward only. One database file then opens in a Drizzle program, in
   snowtime-native, and in a Goose port, and each skips what the others applied
   (Plod's task 069) (2026-12-19).
 
   Every pending migration runs in one `BEGIN IMMEDIATE` transaction, as drizzle-orm's
   and snowtime-native's migrators run them, rather than one transaction each: a
-  failed start leaves the database as it was, never part-way along. The trade-off is
+  failed start leaves the database as it was, never part-way along, unless the
+  `ROLLBACK` itself fails, which the error then says. The trade-off is
   that a later migration's failure also undoes the earlier ones of the same run, which
   then run again on the next start.
 
@@ -197,9 +200,16 @@ with its reason and the trade-off that matters. How the package works, for its u
   marker lines as comments; a split by searching for the marker's bytes would also cut
   a comment or a string literal that holds the marker, and run what follows it. The
   trade-off: each statement must end in `;`, as drizzle-kit writes them. A file must not
-  end the transaction, `VACUUM`, or change `journal_mode`; `migrate` fails when the
-  connection has left the transaction after a file, though what ran by then may be
-  committed (2026-12-20).
+  end the transaction, `VACUUM`, or change `journal_mode`. `migrate` records each file
+  before it runs it, and fails when, after the file, the connection has left the
+  transaction or the file's row is gone, as after a `ROLLBACK` and a new `BEGIN`;
+  what ran by then may be committed. A `COMMIT` and a new `BEGIN` still pass
+  unnoticed (2026-12-20).
+
+  Two migrations may not share a time. drizzle-orm 1.0.0-rc.4 sorts the folders with
+  `localeCompare`, which can order `_add1` and `_add_2` after the same time other than
+  bytes do; with each time once, the digits decide, and the two orders agree
+  (2026-12-20).
 
   The recorded rows, by id, must be the list's first migrations, in its order, each
   once and named. drizzle-orm applies any migration whose name it hasn't recorded, so

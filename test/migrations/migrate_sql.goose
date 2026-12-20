@@ -1,7 +1,7 @@
 // The migrator runs each file whole, as SQLite reads it: a breakpoint marker
 // in a comment or in a string literal is only text. A file that ends the
-// transaction fails the run, which leaves the connection outside one, with
-// foreign_keys back on.
+// transaction, even one that begins another, fails the run, which leaves the
+// connection outside one, with foreign_keys back on.
 import std;
 import sqlite from "../../";
 import sqlite.migrate;
@@ -18,6 +18,10 @@ let QUOTED = sqlite::Migration {
 };
 let COMMITS = sqlite::Migration { name: "20260103000000_commits", sql: "CREATE TABLE c (x);\nCOMMIT;\n" };
 let ROLLS_BACK = sqlite::Migration { name: "20260103000000_rolls_back", sql: "CREATE TABLE r (x);\nROLLBACK;\n" };
+let BEGINS_AGAIN = sqlite::Migration {
+    name: "20260103000000_begins_again",
+    sql:  "CREATE TABLE b (x);\nROLLBACK;\nBEGIN;\n",
+};
 
 fn int(db: sqlite::Db, sql) -> i64 {
     let s = sqlite::prepare(db, sql);
@@ -55,6 +59,18 @@ fn main() {
         check::errors("migrate", sqlite::run() { sqlite::migrate(db, [COMMENTED, ROLLS_BACK]); });
         check::that("not in a transaction", !sqlite::in_transaction(db));
         check::eq("tables", int(db, "SELECT count(*) FROM sqlite_master"), 0);
+        check::that("closed", sqlite::close(db));
+    });
+    check::remove_db(path);
+    check::errors("a ROLLBACK and BEGIN in a file", sqlite::run() {
+        let db = sqlite::open(path);
+        check::errors("migrate", sqlite::run() { sqlite::migrate(db, [COMMENTED, BEGINS_AGAIN]); });
+        check::that("not in a transaction", !sqlite::in_transaction(db));
+        check::eq("tables", int(db, "SELECT count(*) FROM sqlite_master"), 0);
+        check::eq("applied first", sqlite::migrate(db, [COMMENTED]), 1);
+        check::errors("migrate after", sqlite::run() { sqlite::migrate(db, [COMMENTED, BEGINS_AGAIN]); });
+        check::that("not in a transaction after", !sqlite::in_transaction(db));
+        check::eq("recorded", int(db, "SELECT count(*) FROM __drizzle_migrations"), 1);
         check::that("closed", sqlite::close(db));
     });
     check::remove_db(path);

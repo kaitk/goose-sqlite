@@ -27,9 +27,10 @@ import hash from "github.com/kaitk/goose-hash@v0.0.6";
 struct Migration { name: const u8[:], sql: const u8[:] }
 
 // Applies the migrations db hasn't recorded, in the order given, which must
-// be by name, and returns how many it applied. All of them run in one
-// immediate transaction, with foreign keys off, and a foreign_key_check
-// before COMMIT; any failure rolls back every one. Fails, and applies none,
+// be by name, each with a time of its own, and returns how many it applied.
+// All of them run in one immediate transaction, with foreign keys off, and a
+// foreign_key_check before COMMIT; any failure rolls back every one, and
+// when the ROLLBACK itself fails, the error says so. Fails, and applies none,
 // unless the recorded migrations are the list's first ones, unchanged: a
 // mistake is fixed by a new migration, never by editing one. Restores
 // foreign_keys as it found it. Runs outside a transaction, since SQLite
@@ -41,6 +42,11 @@ fn migrate(db: Db, migrations) -> i64 {
     for m in migrations {
         folder_millis(m.name);
         if compare(m.name, last) <= 0 { fail(str("migrate: ", m.name, " is out of order, after ", last)); }
+        // drizzle-orm sorts by localeCompare, which agrees with this order
+        // only where the times differ.
+        if last.len > 0 && m.name[..14] == last[..14] {
+            fail(str("migrate: ", m.name, " has the same time as ", last));
+        }
         last = m.name;
     }
     let foreign_keys = first_i64(db, "PRAGMA foreign_keys") != 0;
@@ -59,7 +65,12 @@ fn migrate(db: Db, migrations) -> i64 {
     };
     var restore_rc = OK;
     var restore_msg: u8[>..] = [];
-    if foreign_keys {
+    if foreign_keys && in_transaction(db) {
+        // After a failed ROLLBACK: SQLite ignores foreign_keys inside a
+        // transaction.
+        restore_rc = ERROR;
+        format(restore_msg, "the connection is still in the transaction, so foreign keys stay off");
+    } else if foreign_keys {
         restore_rc = exec_c(db.id, "PRAGMA foreign_keys = ON");
         if restore_rc != OK { message(db.id, restore_rc, restore_msg); }
     }
@@ -80,6 +91,7 @@ fn rolled_back(db: Db) -> u8[>..] {
     if rc != OK {
         format(out, "; ROLLBACK then failed: ");
         message(db.id, rc, out);
+        if !autocommit_c(db.id) { format(out, "; the connection is still in the transaction"); }
     }
     return out;
 }
@@ -99,7 +111,8 @@ fn apply_migrations(db: Db, migrations) -> i64 {
         }
     } else {
         // drizzle-orm's text, whitespace included, so either program leaves
-        // the same schema.
+        // the same schema: 1.0.0-rc.4's libsql migrator's. Its other
+        // drivers indent by a tab more.
         exec(db, "CREATE TABLE \"__drizzle_migrations\" (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\thash text NOT NULL,\n\t\t\tcreated_at numeric,\n\t\t\tname text,\n\t\t\tapplied_at TEXT\n\t\t)");
     }
     let recorded = check_recorded(db, migrations);
@@ -107,18 +120,30 @@ fn apply_migrations(db: Db, migrations) -> i64 {
     var applied = 0;
     let record = prepare(db, "INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at) VALUES (?, ?, ?, ?)");
     defer finalize(record);
+    let kept = prepare(db, "SELECT 1 FROM __drizzle_migrations WHERE id = ?");
+    defer finalize(kept);
     for m in migrations[recorded..] {
         let failed = run() {
-            exec(db, m.sql);
-            if !in_transaction(db) {
-                fail(MISUSE, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK");
-            }
+            // Recorded first: a file that rolls back and begins again takes
+            // its row with it, where the transaction alone would look open.
             bind_text(record, 1, hex_sha256(m.sql));
             bind_i64(record, 2, folder_millis(m.name));
             bind_text(record, 3, m.name);
             bind_text(record, 4, iso_time(time_ns() / 1000000));
             while step(record) {}
             reset(record);
+            bind_i64(kept, 1, last_insert_rowid(db));
+            exec(db, m.sql);
+            // The table itself is gone when this run created it.
+            var still = in_transaction(db);
+            if still {
+                let gone = run() { still = step(kept); };
+                if gone.len > 0 { still = false; }
+                reset(kept);
+            }
+            if !still {
+                fail(MISUSE, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK");
+            }
         };
         for e in failed { fail(e.code, str(m.name, ": ", e.message)); }
         applied++;

@@ -15,3 +15,12 @@ not in a transaction: ok
 tables: 0
 closed: ok
 a ROLLBACK in a file: no error
+migrate: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+not in a transaction: ok
+tables: 0
+applied first: 1
+migrate after: 21 20260103000000_begins_again: ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK
+not in a transaction after: ok
+recorded: 1
+closed: ok
+a ROLLBACK and BEGIN in a file: no error
