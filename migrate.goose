@@ -70,8 +70,9 @@ fn migrate(db: Db, migrations) -> i64 {
         // transaction.
         restore_rc = ERROR;
         format(restore_msg, "the connection is still in the transaction, so foreign keys stay off");
-    } else if foreign_keys {
-        restore_rc = exec_c(db.id, "PRAGMA foreign_keys = ON");
+    } else if !in_transaction(db) {
+        // Also when it was off: a file that committed may have turned it on.
+        restore_rc = exec_c(db.id, if foreign_keys { "PRAGMA foreign_keys = ON" } else { "PRAGMA foreign_keys = OFF" });
         if restore_rc != OK { message(db.id, restore_rc, restore_msg); }
     }
     for e in failed {
@@ -132,7 +133,8 @@ fn apply_migrations(db: Db, migrations) -> i64 {
                 format(msg, "ended migrate's transaction, so what ran before it may be committed: a migration must not BEGIN, COMMIT, END, or ROLLBACK (");
                 message(db.id, rc, msg);
                 format(msg, ")");
-                fail(MISUSE, msg);
+                // Only "no such savepoint" means the file ended it.
+                fail(if rc == ERROR { MISUSE } else { rc }, msg);
             }
             bind_text(record, 1, hex_sha256(m.sql));
             bind_i64(record, 2, folder_millis(m.name));
