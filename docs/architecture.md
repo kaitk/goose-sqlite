@@ -151,8 +151,9 @@ sqlite::close(c);
 - A block may leave the query early, by `return`, `sqlite::fail`, or failing the route
   around it: `query` resets or finalizes the statement on the way out, before a
   `transaction` around it rolls back. Outside a transaction, an `INSERT ... RETURNING`
-  left at a row commits then, and an error it meets only as it finishes is lost, as
-  with `reset` (above): to be told of one, let the query run to its end.
+  left at a row commits then, or, inside the block of another query that writes, once
+  that one finishes. An error it meets only as it finishes is lost, as with `reset`
+  (above): to be told of one, let the query run to its end.
 - `exec` runs `query` with an empty block and returns `changes`.
 - `close(c)` finalizes every statement `c` kept and closes `c.db`.
 
