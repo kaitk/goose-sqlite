@@ -31,7 +31,7 @@ checks that every such call runs inside `run` or a transaction.
 
 ```goose
 import std;
-import sqlite from "github.com/kaitk/goose-sqlite@v0.0.4";
+import sqlite from "github.com/kaitk/goose-sqlite@v0.0.5";
 
 fn main() {
     let failed = sqlite::run() {
@@ -63,7 +63,7 @@ goose build notes.goose
 ```
 
 The first build compiles SQLite, which takes 10 s or more; later builds reuse it. The
-tag `v0.0.4` has everything marked 🟢 above except migrations. The package needs a C
+tag `v0.0.5` has everything marked 🟢 above. The package needs a C
 compiler, which `goose build` finds, and no other package; only the migrator,
 `sqlite.migrate`, needs goose-hash.
 
