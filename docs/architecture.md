@@ -115,11 +115,15 @@ for e in failed { print(e.code, ": ", e.message); }
   of those names.
 - `busy_timeout(db, ms)` makes a connection that finds another holding a lock wait up
   to `ms` milliseconds, clamped to 2,147,483,647, about 24.8 days, before it fails with
-  `BUSY`; 0 or less fails at once, the default. Unlike SQLite's own handler, which
-  sleeps 1, 2, 5, and 10 ms between tries, it yields the CPU for its first tries, and
-  then sleeps a millisecond a try: a commit holds the lock for tens of microseconds,
-  and a thread serving requests answers nothing while it sleeps. `PRAGMA busy_timeout`
-  reads 0, as it reports SQLite's own handler only.
+  `BUSY`; 0 or less fails at once, the default. It is SQLite's
+  `sqlite3_busy_timeout`, whose handler sleeps 1, 2, 5, 10 ms and more between tries,
+  so `PRAGMA busy_timeout` reads the value, and setting the pragma changes it.
+- `busy_timeout_yielding(db, ms)` waits as long, with a handler of the shim's: it
+  yields the CPU for its first 64 tries, then sleeps a millisecond a try, until `ms`
+  have passed since its first try. A commit holds the lock for tens of microseconds,
+  and a thread that serves requests answers nothing while it sleeps
+  ([results](results.md#busy-handlers)). `PRAGMA busy_timeout` reads 0 while it is
+  set, and setting the pragma replaces it with SQLite's handler.
 
 ## Queries on a connection
 

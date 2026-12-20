@@ -1,10 +1,21 @@
+pragma after busy_timeout 50: 50
+pragma after busy_timeout 4294967297: 2147483647
+pragma after busy_timeout -1: 0
+pragma after busy_timeout_yielding 50: 0
 timeout 0: 5
 timeout 0 fails at once: ok
 timeout -1: 5
 timeout -1 fails at once: ok
 timeout 50: 5
 timeout 50 waits 50 ms: ok
+yielding timeout 0: 5
+yielding timeout 0 fails at once: ok
+yielding timeout -1: 5
+yielding timeout -1 fails at once: ok
+yielding timeout 50: 5
+yielding timeout 50 waits 50 ms: ok
 lock free: 0
+lock free, yielding: 0
 closed a: ok
 closed b: ok
 run: no error

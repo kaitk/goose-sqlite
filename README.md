@@ -120,7 +120,8 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
   build, unless `foreign_keys` is false; SQLite's defensive mode is on and
   `trusted_schema` off. `exec(db, sql)` runs statements and discards rows. `close(db)`
   returns `false` while a statement on it isn't finalized. `busy_timeout(db, ms)` waits
-  up to `ms` for another connection's lock, yielding the CPU before it sleeps. Also
+  up to `ms` for another connection's lock, as SQLite's `sqlite3_busy_timeout`;
+  `busy_timeout_yielding(db, ms)` waits as long, yielding the CPU before it sleeps. Also
   `changes`, `last_insert_rowid`, `in_transaction`, and `version`.
 - **Statements**: `prepare(db, sql)` gives a `Stmt`. `bind_i64`, `bind_f64`,
   `bind_text`, `bind_blob`, and `bind_null` bind parameter `i`, from 1;

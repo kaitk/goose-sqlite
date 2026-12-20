@@ -10,6 +10,7 @@ different machines aren't compared. Earlier runs are in
   - [Apple M1 Pro, Linux arm64 in Docker](#apple-m1-pro-linux-arm64-in-docker)
 - [Connection mutex](#connection-mutex)
 - [Handle lookups](#handle-lookups)
+- [Busy handlers](#busy-handlers)
 
 ## Build times
 
@@ -87,3 +88,37 @@ at a load average of about 5.
 | Handle table | 101.2 to 101.9 |
 
 About 32 ns a round, or 8 ns for each of the four calls.
+
+## Busy handlers
+
+What each busy handler costs two processes that write one database on one CPU:
+`busy_timeout`, SQLite's own, and `busy_timeout_yielding`, the shim's. This is a reduced
+form of the run in Plod's task 063, which put two event-loop processes behind k6 at
+20,000 users and measured 9,600 requests a second with SQLite's handler against 16,700
+with the yielding one. Here each process runs a closed loop, one request at a time, so
+a sleep stalls one request rather than every request queued behind it: the run measures
+what each handler costs in throughput and tail, not an event loop's stall.
+
+Method: a Goose program, built with `goose build` at `-O2`, creates a WAL database of
+10,000 rows, `posts (id INTEGER PRIMARY KEY, likes INTEGER)`, then two processes of it
+open it with `NO_MUTEX` and a 5,000 ms timeout and run for 10 s each. A request picks a
+random post; one in six is a write, a transaction that inserts a row into `likes` and
+adds one to the post's `likes`, and the rest read the post's `likes`. Each request is
+timed with `clock_ns`. Three rounds, each handler in turn, on a fresh database each
+time; no request failed with `BUSY`. Package on `72f6bc8` with this change, 2026-12-20.
+
+- Apple M1 Pro (8 performance and 2 efficiency cores), 32 GB, macOS 27.3, in Docker
+  Desktop 4.103.0's Linux VM (kernel 7.0.14-linuxkit, 10 CPUs, 12.6 GB), in a
+  `debian:trixie-slim` container run with `--cpuset-cpus=0`, so both processes share
+  one CPU. The machine's load average was 3 to 4 before the runs.
+- Goose `v2026.6` built from its tag by `scripts/goose.sh`, with gcc 14.2.0 (Debian
+  14.2.0-19).
+
+| Handler | Requests a second, both processes, by round | p99 a request (µs) | Slowest request (ms) |
+|---|---|---|---|
+| `busy_timeout` | 261,061, 264,759, 269,969 | 14 to 18 | 10 to 85 |
+| `busy_timeout_yielding` | 209,675, 213,479, 217,628 | 38 to 60 | 14 to 41 |
+
+SQLite's handler held about 24% more requests and a third of the p99: while one process
+sleeps, the other has the CPU, where the yielding one spends it on `sched_yield`. Its
+sleeps show only in the slowest request.

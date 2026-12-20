@@ -80,15 +80,22 @@ with its reason and the trade-off that matters. How the package works, for its u
   reads 20 rows of 5 columns makes about 300 calls, and the mutex was 6 percent of a
   feed server's instructions under callgrind (Plod's task 063). The default stays
   serialized, so sharing a connection by mistake stays sound (2026-11-12).
-- **`busy_timeout` yields before it sleeps.** SQLite's own handler sleeps 1, 2, 5, and
-  10 ms between tries, and a thread that serves requests answers nothing while it
-  sleeps. A writer holds the lock for one commit, tens of microseconds, and on a busy
-  core it is often waiting for the CPU, so the shim's handler yields for its first 64
-  tries, then sleeps a millisecond a try up to the timeout. Writers in two processes
-  on one CPU held 16,700 requests a second with it, against 9,600 with SQLite's
-  handler, whose sleeps stalled each process's event loop (Plod's task 063). The cost:
-  `PRAGMA busy_timeout` reads 0, since it reports SQLite's own handler's timeout only
-  (2026-11-12).
+- **`busy_timeout` is SQLite's, and the yielding handler is a call of its own.**
+  `busy_timeout` calls `sqlite3_busy_timeout`, which waits by time and which
+  `PRAGMA busy_timeout` reads and sets, as every SQLite tool expects.
+  `busy_timeout_yielding` keeps the shim's handler, which yields the CPU for its first
+  64 tries, then sleeps a millisecond a try, until the timeout has passed since its
+  first try. It is for a thread that serves requests from an event loop, which answers
+  nothing while SQLite's handler sleeps 1, 2, 5, and 10 ms: event-loop writers in two
+  processes on one CPU held 16,700 requests a second with it, against 9,600 with
+  SQLite's handler (Plod's task 063). In closed loops, one request at a time, SQLite's
+  handler held 24% more requests and a lower p99, since a sleeping process leaves the
+  CPU to the other ([results](results.md#busy-handlers)). The cost of the yielding one:
+  `PRAGMA busy_timeout` reads 0 while it is set, and setting the pragma replaces it.
+  This replaces the entry of 2026-11-12, "`busy_timeout` yields before it sleeps",
+  whose handler counted tries rather than time, so its timeout ran past `ms` by its
+  yields and by each sleep's overshoot, and which a `PRAGMA busy_timeout` replaced
+  without a sign (2026-12-20).
 - **Foreign keys are enforced by default, and a connection can turn them off.**
   `sqlite.build` passes `SQLITE_DEFAULT_FOREIGN_KEYS=1`, as rusqlite's `bundled` build,
   which snowtime-native uses, does, so a schema's `REFERENCES` hold without a pragma

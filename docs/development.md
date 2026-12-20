@@ -133,7 +133,9 @@ formatting commit; GitHub reads the file by itself.
      each of which the connection still works; foreign keys enforced by default and
      not when `open` turns them off; parameter and column indexes and a
      `busy_timeout` past a 32-bit `int`, which fail with `RANGE`, read as NULL, and
-     clamp rather than wrap; defensive mode and `trusted_schema` off, which keep
+     clamp rather than wrap; both busy handlers waiting their timeout and then failing
+     with `BUSY`, and `PRAGMA busy_timeout` reading `busy_timeout`'s value, and 0
+     under `busy_timeout_yielding`; defensive mode and `trusted_schema` off, which keep
      `writable_schema` off and `sqlite_schema` unwritable; stale handles, a copy of a
      finalized `Stmt` or a closed `Db`, whose calls fail with `MISUSE` or read as
      nothing; an error that only stepping to the end reports, and the insert a reset

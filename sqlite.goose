@@ -104,6 +104,7 @@ extern fn column_name_c(stmt: i64, i: i64, out: u8[>..]&) = "sq_column_name";
 extern fn changes_c(db: i64) -> i64 = "sq_changes";
 extern fn last_insert_rowid_c(db: i64) -> i64 = "sq_last_insert_rowid";
 extern fn busy_timeout_c(db: i64, ms: i64) -> i32 = "sq_busy_timeout";
+extern fn busy_timeout_yielding_c(db: i64, ms: i64) -> i32 = "sq_busy_timeout_yielding";
 extern fn autocommit_c(db: i64) -> bool = "sq_autocommit";
 extern fn savepoint_c() -> i64 = "sq_savepoint";
 extern fn version_c(out: u8[>..]&) = "sq_version";
@@ -206,8 +207,15 @@ fn exec(db: Db, sql) { check(db.id, exec_c(db.id, sql)); }
 
 // Wait up to ms milliseconds for a lock another connection holds before a
 // call fails with BUSY; 0 fails at once, the default. ms is clamped to 0
-// through 2147483647, about 24.8 days, the most SQLite takes.
+// through 2147483647, about 24.8 days, the most SQLite takes. This is
+// SQLite's own handler, which sleeps between tries and which PRAGMA
+// busy_timeout reads and sets.
 fn busy_timeout(db: Db, ms: i64) { busy_timeout_c(db.id, ms); }
+
+// busy_timeout with a handler that yields the CPU for its first 64 tries,
+// then sleeps 1 ms a try, until ms have passed since the first. PRAGMA
+// busy_timeout reads 0 while it is set, and setting that pragma replaces it.
+fn busy_timeout_yielding(db: Db, ms: i64) { busy_timeout_yielding_c(db.id, ms); }
 
 // The rows the last INSERT, UPDATE, or DELETE on db changed.
 fn changes(db: Db) -> i64 { changes_c(db.id) }

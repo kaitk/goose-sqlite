@@ -385,15 +385,42 @@ int64_t sq_last_insert_rowid(int64_t db) {
     return h ? sqlite3_last_insert_rowid(h) : 0;
 }
 
-/* SQLite's own busy handler sleeps 1, 2, 5, 10 ms and more between tries. A
-   writer holds the lock for a commit, tens of microseconds, so the first
-   tries only yield the CPU, which on a busy core is often what the holder is
-   waiting for; then the handler sleeps a millisecond a try, up to the
-   timeout. */
+/* ms clamped to what SQLite's int takes; 0 or below fails at once. */
+static int busy_ms(int64_t ms) { return ms <= 0 ? 0 : ms > INT32_MAX ? INT32_MAX : (int)ms; }
+
+int32_t sq_busy_timeout(int64_t db, int64_t ms) {
+    sqlite3 *h = db_of(db);
+    return h ? sqlite3_busy_timeout(h, busy_ms(ms)) : SQLITE_MISUSE;
+}
+
+static int64_t now_us(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64() * 1000;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+#endif
+}
+
+/* The yielding handler's first try on this thread's current wait. A thread is
+   inside one SQLite call at a time, and SQLite numbers a wait's tries from 0. */
+#ifdef _MSC_VER
+static __declspec(thread) int64_t busy_since;
+#else
+static _Thread_local int64_t busy_since;
+#endif
+
+/* SQLite's own handler sleeps 1, 2, 5, 10 ms and more between tries. This one
+   yields the CPU for its first tries, which on a busy core is often what the
+   holder of the lock is waiting for, then sleeps a millisecond a try, until
+   ms have passed since the first. */
 enum { BUSY_YIELDS = 64 };
 
-static int busy_wait(void *arg, int count) {
+static int busy_yield(void *arg, int count) {
     int64_t ms = (int64_t)(intptr_t)arg;
+    if (count == 0) busy_since = now_us();
+    if (now_us() - busy_since >= ms * 1000) return 0;
     if (count < BUSY_YIELDS) {
 #ifdef _WIN32
         SwitchToThread();
@@ -402,7 +429,6 @@ static int busy_wait(void *arg, int count) {
 #endif
         return 1;
     }
-    if (count - BUSY_YIELDS >= ms) return 0;
 #ifdef _WIN32
     Sleep(1);
 #else
@@ -412,12 +438,11 @@ static int busy_wait(void *arg, int count) {
     return 1;
 }
 
-/* ms clamped to what SQLite's int takes; 0 or below fails at once. */
-int32_t sq_busy_timeout(int64_t db, int64_t ms) {
+int32_t sq_busy_timeout_yielding(int64_t db, int64_t ms) {
     sqlite3 *h = db_of(db);
     if (!h) return SQLITE_MISUSE;
-    if (ms <= 0) return sqlite3_busy_handler(h, NULL, NULL);
-    return sqlite3_busy_handler(h, busy_wait, (void *)(intptr_t)(ms > INT32_MAX ? INT32_MAX : ms));
+    int n = busy_ms(ms);
+    return n ? sqlite3_busy_handler(h, busy_yield, (void *)(intptr_t)n) : sqlite3_busy_handler(h, NULL, NULL);
 }
 
 /* Whether the connection is outside a transaction, as a closed one is. */
