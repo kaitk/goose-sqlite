@@ -121,26 +121,22 @@ fn run<F>() -> Error[] {
 // instead: RELEASE keeps its changes for the outer COMMIT, and a failure rolls
 // back only F's changes and leaves the outer transaction going. When SQLite
 // has ended the whole transaction after the failure, the error fails the
-// enclosing run instead, so the outer block goes no further. F must not
-// return out of its block: that skips COMMIT and ROLLBACK both, and leaves db
-// in the transaction (docs/architecture.md, "Transactions").
+// enclosing run instead, so the outer block goes no further. A return out of
+// F's block, which skips the COMMIT, rolls back too (docs/architecture.md,
+// "Transactions").
 fn transaction<F>(db: Db) -> Error[] {
     let nested = !autocommit_c(db.id);
     // One name serves every depth: ROLLBACK TO and RELEASE take the most
     // recent savepoint of the name, which is the innermost transaction's.
     let failed = run() {
         exec(db, if nested { "SAVEPOINT goose_sqlite" } else { "BEGIN" });
-        for e in run(F) {
-            rollback(db, nested);
-            fail(e.code, e.message);
-        }
-        let rc = exec_c(db.id, if nested { "RELEASE goose_sqlite" } else { "COMMIT" });
-        if rc != OK {
-            var msg: u8[>..] = [];
-            message(db.id, rc, msg);
-            rollback(db, nested);
-            fail(rc, msg);
-        }
+        // Cleared once F's changes are kept: after a RELEASE, a rollback would
+        // reach the enclosing transaction's savepoint.
+        var undo = true;
+        defer if undo { rollback(db, nested); };
+        for e in run(F) { fail(e.code, e.message); }
+        check(db.id, exec_c(db.id, if nested { "RELEASE goose_sqlite" } else { "COMMIT" }));
+        undo = false;
     };
     // Going on would run the outer block's later statements outside any
     // transaction, each committing on its own.

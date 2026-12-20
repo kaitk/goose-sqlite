@@ -1,27 +1,40 @@
-// A plain return out of a transaction's block leaves its function past both
-// COMMIT and ROLLBACK, so the connection stays in the transaction. Every
-// later transaction on it is then a savepoint inside that one, and nothing
-// commits: another connection sees none of the rows. Never return out of the
-// block; set a variable and let the block end, or call fail.
+// A return out of a transaction's block rolls the transaction back: its rows
+// are gone, the connection is out of it, and the next transaction commits.
+// Nested, it undoes the savepoint of each block the return leaves, and an
+// outer transaction that the return stays inside goes on.
 import std;
 import sqlite from "../../";
 import check from "../";
 
-// Adds n, returning out of the block: the mistake this test shows.
+// Adds n, then returns out of the block.
 fn add_and_return(db: sqlite::Db, n: i64) -> bool {
     let errs = sqlite::transaction(db) {
         sqlite::exec(db, str("INSERT INTO t VALUES (", n, ")"));
         return true;
     };
-    return errs.len == 0;
+    return errs.len > 0;
 }
 
-fn count(db: sqlite::Db) -> i64 {
-    let s = sqlite::prepare(db, "SELECT count(*) FROM t");
-    sqlite::step(s);
-    let n = sqlite::column_i64(s, 0);
+// Adds n and n + 1 in a transaction and one inside it, then returns out of
+// both.
+fn add_and_return_twice(db: sqlite::Db, n: i64) -> bool {
+    let errs = sqlite::transaction(db) {
+        sqlite::exec(db, str("INSERT INTO t VALUES (", n, ")"));
+        let inner = sqlite::transaction(db) {
+            sqlite::exec(db, str("INSERT INTO t VALUES (", n + 1, ")"));
+            return true;
+        };
+    };
+    return errs.len > 0;
+}
+
+// The rows of t, in order, as "1 2 3 ".
+fn rows(db: sqlite::Db) -> u8[>..] {
+    let s = sqlite::prepare(db, "SELECT n FROM t ORDER BY n");
+    var ns: u8[>..] = [];
+    while sqlite::step(s) { format(ns, sqlite::column_i64(s, 0), " "); }
     sqlite::finalize(s);
-    return n;
+    return ns;
 }
 
 fn main() {
@@ -30,16 +43,28 @@ fn main() {
         let db = sqlite::open(path);
         let other = sqlite::open(path);
         sqlite::exec(db, "CREATE TABLE t (n INTEGER)");
-        add_and_return(db, 1);
-        check::that("still in a transaction after the return", sqlite::in_transaction(db));
-        let errs = sqlite::transaction(db) { sqlite::exec(db, "INSERT INTO t VALUES (2)"); };
-        check::errors("the next transaction, a savepoint", errs);
-        check::that("still in a transaction after it", sqlite::in_transaction(db));
-        check::eq("rows this connection sees", count(db), 2);
-        check::eq("rows another connection sees", count(other), 0);
-        // The way out: end the open transaction, which here throws away both.
-        sqlite::exec(db, "ROLLBACK");
+
+        check::that("returned out", add_and_return(db, 1));
         check::that("out of the transaction", !sqlite::in_transaction(db));
+        check::text("1 rolled back", rows(db), "");
+        check::errors("the next transaction", sqlite::transaction(db) {
+            sqlite::exec(db, "INSERT INTO t VALUES (2)");
+        });
+        check::that("out of it too", !sqlite::in_transaction(db));
+        check::text("another connection sees 2", rows(other), "2 ");
+
+        check::errors("a return out of an inner transaction", sqlite::transaction(db) {
+            sqlite::exec(db, "INSERT INTO t VALUES (3)");
+            check::that("returned out", add_and_return(db, 4));
+            check::that("the outer one goes on", sqlite::in_transaction(db));
+            sqlite::exec(db, "INSERT INTO t VALUES (5)");
+        });
+        check::text("only 4 undone", rows(other), "2 3 5 ");
+
+        check::that("returned out of two", add_and_return_twice(db, 6));
+        check::that("out of both", !sqlite::in_transaction(db));
+        check::text("6 and 7 rolled back", rows(db), "2 3 5 ");
+
         check::that("closed", sqlite::close(db));
         check::that("other closed", sqlite::close(other));
     };

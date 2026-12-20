@@ -176,6 +176,20 @@ with its reason and the trade-off that matters. How the package works, for its u
   one there, since `open` needs it too; a thread handed a `Db` wraps its transaction
   in a `run` (2026-10-19). This replaces "The transaction helper is
   deferred, and doesn't nest" of 2026-10-19, where the inner `BEGIN` failed.
+- **A `return` out of a transaction's block rolls back.** The return passes through
+  `transaction`, whose `defer` runs the `ROLLBACK`, or a nested block's `ROLLBACK TO`
+  and `RELEASE`, as for a block that fails. It doesn't commit, because the `defer`
+  can't report a `COMMIT` that fails: its body may not use `return ... from` (Goose
+  spec §6.6), and the caller is already returning. The trade-off: a program that
+  returns a value from inside the block and means to keep its changes loses them, so it
+  sets a variable and lets the block end. This replaces the rule never to return out of
+  the block, which left the connection in the transaction (2026-12-20).
+
+  A coroutine may not hold a pending `defer` across a `yield` or a call of a coroutine
+  (Goose spec §7.16, "At a yield", rule 4). If the package ever offers a coroutine API,
+  one that yields, the `defer` in `transaction`, and those in the functions `migrate`
+  calls, which finalize their statements, must be restructured, not carried over
+  (2026-12-20).
 - **The migrator reads and writes drizzle-orm's layout and table.** Folders named
   `yyyyMMddHHmmss_name` holding a `migration.sql`, and each applied file's name and
   SHA-256 in `__drizzle_migrations`, created with drizzle-orm's text: that of

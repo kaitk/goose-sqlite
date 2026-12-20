@@ -73,10 +73,9 @@ compiler, which `goose build` finds, and no other package; only the migrator,
   text a user or another system supplied never goes into its SQL. Pass the value to
   `query` or `exec` on a `Conn`, or prepare a statement with `?` or `:name` and bind
   it; SQLite never reads a bound value as SQL.
-- **Never `return` out of a `transaction` block.** A `return` in the block returns from
-  the enclosing function past both `COMMIT` and `ROLLBACK`, and leaves the connection
-  in the transaction, where every later `transaction` is a savepoint that never
-  commits. Let the block end, or call `fail` to roll back.
+- **A `return` out of a `transaction` block rolls back.** A `return` in the block
+  returns from the enclosing function, and the transaction's changes are undone on the
+  way out. To commit, let the block end: set a variable in it, and return after.
 - **Step a statement until `step` returns `false`.** Some errors, such as a deferred
   foreign key, come only as the statement finishes, and `reset` and `finalize` report
   none. Resetting an `INSERT ... RETURNING` after its first row can undo the insert

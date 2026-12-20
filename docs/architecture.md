@@ -149,7 +149,10 @@ sqlite::close(c);
   `is_null`, as the `column_` calls do. A row is valid only inside the block.
 - A block that leaves the query early, by `return` or by failing the route around it,
   leaves the statement where it stopped, holding its read until the statement's next
-  use resets it. A query that may stop early reads its rows into variables instead.
+  use resets it. Where the statement writes, as an `INSERT ... RETURNING` does, every
+  later `COMMIT` on the connection fails with `BUSY` until then, even after a
+  transaction around it has rolled back. A query that may stop early reads its rows
+  into variables instead.
 - `exec` runs `query` with an empty block and returns `changes`.
 - `close(c)` finalizes every statement `c` kept and closes `c.db`.
 
@@ -161,15 +164,12 @@ returns the error; otherwise it returns an empty array. It must be called inside
 `run` or another transaction, as the calls in its block are: nested, it can fail the
 enclosing block (below).
 
-**Never `return` out of a transaction's block,** nor leave it by any other way than its
-end, a call that fails, or `sqlite::fail`. A block's `return` returns from the
-function around the block, past the `COMMIT` and the `ROLLBACK` both, and
-`transaction` doesn't run either on the way out yet, though Goose's `defer` now could.
-The connection then stays in the transaction: every later `transaction` on it is a
-savepoint inside that one, and nothing commits until the program ends it with
-`exec(db, "COMMIT")` or `"ROLLBACK"`. To leave early, set a variable and let the block
-end, or call `fail`, which rolls back. `test/transactions/return_out.goose` shows the
-mistake.
+**A `return` out of a transaction's block rolls it back,** as does a `return ... from` a
+function around it. A block's `return` returns from the function around the block, so
+`transaction` returns nothing to it, and a `defer` in `transaction` undoes the block's
+changes on the way out. Only a block that reaches its end commits: to leave early and
+keep the changes, set a variable and let the block end.
+`test/transactions/return_out.goose` shows the rollback.
 
 `BEGIN` is deferred: the first read takes the snapshot, and the first write the write
 lock. That suits one writer per database. Where several connections write, a
@@ -207,7 +207,9 @@ What `transaction` doesn't guard against:
   program's open inside a nested `transaction`, the package rolls back only to the
   program's savepoint and releases that one, leaving its own open. Name your
   savepoints anything else.
-- **A `return` out of the block**, above.
+- **A nested block that catches the error SQLite ended the transaction after, and then
+  returns out.** The rollback on the way out can't fail the enclosing block, which goes
+  on outside any transaction until its own `COMMIT` fails.
 
 ## Migrations
 

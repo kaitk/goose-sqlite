@@ -1,9 +1,16 @@
-still in a transaction after the return: ok
-the next transaction, a savepoint: no error
-still in a transaction after it: ok
-rows this connection sees: 2
-rows another connection sees: 0
+returned out: ok
 out of the transaction: ok
+1 rolled back: 
+the next transaction: no error
+out of it too: ok
+another connection sees 2: 2 
+returned out: ok
+the outer one goes on: ok
+a return out of an inner transaction: no error
+only 4 undone: 2 3 5 
+returned out of two: ok
+out of both: ok
+6 and 7 rolled back: 2 3 5 
 closed: ok
 other closed: ok
 run: no error
