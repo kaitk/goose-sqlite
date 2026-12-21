@@ -1,0 +1,17 @@
+text does not match blob: 0
+bytes matches blob: 1
+matched id: 1
+insert fixed u8[32]: 1
+select fixed u8[32]: 1
+stored as blob: blob
+roundtrip bytes: ok
+insert empty blob: 1
+empty stored as blob: blob
+empty length: 0
+empty is not null: ok
+empty matches empty bytes: 1
+empty does not match empty text: 0
+bytes too many: 21 query: statement has 1 parameter, got 2
+in list of bytes: 1 2 
+run: no error
+close: ok

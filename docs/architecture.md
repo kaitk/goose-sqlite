@@ -153,8 +153,10 @@ currently keeps.
   it, up to 32 statements and 8 KiB of their SQL. Past either, and inside the block of
   a query of the same SQL, whose statement is in use, it prepares the SQL each time and
   finalizes it after. It takes up to ten arguments and binds them in order, from 1: an
-  `i64`, an `f64`, a `bool` as 1 or 0, text as a `u8[:]`, `sqlite::NO_VALUE` for NULL,
-  or `sqlite::list(values)` for a slice whose elements bind in order. Before binding, it
+  `i64`, an `f64`, a `bool` as 1 or 0, text as a `u8[:]`, `sqlite::bytes(data)` for a
+  blob (any byte slice, including fixed arrays such as `u8[32]`, bound through
+  `bind_blob`), `sqlite::NO_VALUE` for NULL, or `sqlite::list(values)` for a slice whose
+  elements bind in order (including a slice of `sqlite::Bytes`). Before binding, it
   compares the total parameter count with `parameter_count(s)` and fails with `MISUSE`
   if they differ, so an omitted parameter never runs silently as NULL. It steps the
   statement to its end, calling the block with each row, and then resets it and clears

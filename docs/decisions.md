@@ -58,6 +58,15 @@ with its reason and the trade-off that matters. How the package works, for its u
   empty slice, `placeholders(0)` returns `""` and `list` binds nothing, so SQLite
   evaluates `IN ()` as false and `NOT IN ()` as true without a caller special case
   (2026-12-21).
+- **Blob parameters in `query` and `exec` are wrapped with `bytes(data)`.** Plain
+  `const u8[:]` arguments bind as SQLite `TEXT`, and SQLite never compares a `TEXT`
+  value equal to a `BLOB` column. Wrapping a byte slice (including fixed arrays such as
+  `u8[32]`) in `Bytes` through `bytes(data)` binds it through `bind_blob`, counts as one
+  parameter, and works inside `list(values)` for `IN (...)` lists of blobs. The helper
+  is named `bytes` rather than `blob` so it doesn't share an overload set with the
+  column reader `blob(r, i, out)` or get confused with it at a call site; `Bytes` is a
+  concrete struct type, so `param_count`, `bind`, and `bind_arg` resolve by exact match
+  with no ambiguity against `const u8[:]` or `List<T>` (2026-12-21).
 - **Synchronous, one connection per thread.** SQLite's calls block. Plod runs a query
   on embedded SQLite in the route, on the worker, as CPU work, since the page cache
   answers it without a wait; a lane helps only work long enough to hold up the

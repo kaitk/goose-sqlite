@@ -367,6 +367,11 @@ struct Row { s: Stmt }
 struct Null {}
 let NO_VALUE = Null {};
 
+// A BLOB parameter: sqlite::bytes(data) binds any byte slice (including fixed
+// arrays such as u8[32]) as a SQLite BLOB rather than TEXT.
+struct Bytes { data: const u8[:] }
+fn bytes(data: const u8[:]) -> Bytes { return Bytes { data: data }; }
+
 // A slice of parameters for an IN (...) list: sqlite::list(ids) with
 // sqlite::placeholders(ids.len) in the SQL. An empty list gives "" and binds
 // nothing, so SQLite runs IN () (false, no rows; NOT IN () is true).
@@ -399,9 +404,9 @@ fn blob(r: Row, i, out: u8[>..]&) { column_blob(r.s, i, out); }
 
 // Runs sql with the parameters given, in order for ?1, ?2, and so on, and
 // calls F with each row. Returns the rows' count. A parameter is an integer, a
-// real, a bool (1 or 0), bytes (bound as text), NO_VALUE, or a list(values)
-// whose elements bind in order. Fails with MISUSE if the total count differs
-// from the statement's parameter_count.
+// real, a bool (1 or 0), bytes (bound as text), bytes(v) (bound as a blob),
+// NO_VALUE, or a list(values) whose elements bind in order. Fails with MISUSE
+// if the total count differs from the statement's parameter_count.
 fn query<F>(c: Conn, sql) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
@@ -591,6 +596,7 @@ fn param_count(v: i64) -> i64 { 1 }
 fn param_count(v: f64) -> i64 { 1 }
 fn param_count(v: bool) -> i64 { 1 }
 fn param_count(v: const u8[:]) -> i64 { 1 }
+fn param_count(v: Bytes) -> i64 { 1 }
 fn param_count(v: Null) -> i64 { 1 }
 fn param_count<T>(v: List<T>) -> i64 { v.values.len }
 
@@ -606,12 +612,14 @@ fn bind(s: Stmt, i, v: i64) { bind_i64(s, i, v); }
 fn bind(s: Stmt, i, v: f64) { bind_f64(s, i, v); }
 fn bind(s: Stmt, i, v: bool) { bind_i64(s, i, if v { 1 } else { 0 }); }
 fn bind(s: Stmt, i, v: const u8[:]) { bind_text(s, i, v); }
+fn bind(s: Stmt, i, v: Bytes) { bind_blob(s, i, v.data); }
 fn bind(s: Stmt, i, v: Null) { bind_null(s, i); }
 
 fn bind_arg(s, i: i64&, v: i64) { bind(s, i, v); i++; }
 fn bind_arg(s, i: i64&, v: f64) { bind(s, i, v); i++; }
 fn bind_arg(s, i: i64&, v: bool) { bind(s, i, v); i++; }
 fn bind_arg(s, i: i64&, v: const u8[:]) { bind(s, i, v); i++; }
+fn bind_arg(s, i: i64&, v: Bytes) { bind(s, i, v); i++; }
 fn bind_arg(s, i: i64&, v: Null) { bind(s, i, v); i++; }
 fn bind_arg<T>(s, i: i64&, v: List<T>) {
     for x in v.values {

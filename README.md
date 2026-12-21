@@ -139,8 +139,10 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
   calls the block with each row, and returns the rows' count; `exec(c, sql, p1, ...)`
   returns the rows changed. Both fail with `MISUSE` if the total parameter count differs
   from the statement's `parameter_count`. A parameter is an `i64`, an `f64`, a `bool`,
-  text, `NO_VALUE` for NULL, or `list(values)` for a slice whose elements bind in order,
-  paired with `placeholders(values.len)` (`"?, ?, ?"`) in an `IN (...)` clause; an empty
+  text, `bytes(data)` for a blob (any byte slice, including fixed arrays such as
+  `u8[32]`), `NO_VALUE` for NULL, or `list(values)` for a slice whose elements bind in
+  order (including `Bytes` slices), paired with `placeholders(values.len)` (`"?, ?, ?"`)
+  in an `IN (...)` clause; an empty
   list writes `""` and binds nothing, so `IN ()` is false and `NOT IN ()` is true. A row
   reads with `int(r, i)`, `real(r, i)`, `text(r, i)` or `text(r, i, out)`,
   `blob(r, i, out)`, and `is_null(r, i)`. `close(c)` finalizes the statements it kept

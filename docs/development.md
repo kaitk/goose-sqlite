@@ -143,9 +143,10 @@ formatting commit; GitHub reads the file by itself.
      or whose parameter count differs, after which transactions commit and the `Conn`
      closes; `Conn` copies through untyped parameters, by-value parameters, and struct
      fields sharing one cache; `Conn` parameter count checks, overloads up to ten
-     parameters, and `IN` lists with `placeholders` and `list`, empty lists included; a
-     query inside another of the same SQL, where each sees all of its rows; and the
-     README's cleanup pattern on an error path.
+     parameters, `bytes(data)` blob parameters (including fixed arrays, empty slices,
+     and `IN` lists), and `IN` lists with `placeholders` and `list`, empty lists
+     included; a query inside another of the same SQL, where each sees all of its rows;
+     and the README's cleanup pattern on an error path.
    - `test/transactions/`: a transaction commits, rolls back when a call in it fails
      or it calls `fail`, and nests as savepoints: three deep, inside an `exec`'s
      `BEGIN`, an inner failure undoing only its own rows, an outer failure undoing the
