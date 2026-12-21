@@ -127,8 +127,9 @@ for e in failed { print(e.code, ": ", e.message); }
 
 ## Queries on a connection
 
-A `sqlite::Conn` wraps a `Db` with the statements it has prepared, so a program writes
-a query as its SQL and its values, as goose-postgres's facade does:
+A `sqlite::Conn` is a flat handle wrapping a `Db`, backed by a statement cache on the
+connection in the shim, so a program writes a query as its SQL and its values, as
+goose-postgres's facade does:
 
 ```goose
 var c = sqlite::Conn { db: sqlite::Db {}, .. };
@@ -141,6 +142,12 @@ let failed = sqlite::run() {
 };
 sqlite::close(c);
 ```
+
+Copying a `Conn` is harmless: every copy names the same connection and the same
+statement cache, as a copy of `Db` names the same `sqlite3*`, so a `Conn` can be passed
+by value, through an untyped parameter, stored in a struct field, or sent across
+`thread_spawn`. `sqlite::statements(c)` returns how many statements the connection
+currently keeps.
 
 - `query` finds the statement whose SQL is the same bytes, or prepares one and keeps
   it, up to 32 statements and 8 KiB of their SQL. Past either, and inside the block of
@@ -320,9 +327,9 @@ but they take turns and gain nothing. The mutex costs about 10 ns a call, uncont
 ([results](results.md#connection-mutex)), and a query makes a call per column it
 reads. A connection that one thread uses alone, as a Plod worker's, is opened with
 `NO_MUTEX`; two threads using such a connection at once corrupt it.
-A `Db` or `Stmt` is a flat handle that can cross `thread_spawn` or a queue, to hand a
-connection over. Closing a connection or finalizing a statement while another thread
-is inside a call on it is still a race the package doesn't guard.
+A `Db`, `Conn`, or `Stmt` is a flat handle that can cross `thread_spawn` or a queue, to
+hand a connection over. Closing a connection or finalizing a statement while another
+thread is inside a call on it is still a race the package doesn't guard.
 
 The layout the package is built for is one writer and several readers on a database
 in WAL mode, each a thread with a connection of its own: the writer opens the file

@@ -1,0 +1,16 @@
+add 1: 1
+add 2: 1
+count: 2
+statements after untyped: 2
+sum: 3
+statements after by-value: 3
+struct add: 1
+struct count: 3
+struct sum: 13
+statements reused through struct: 3
+struct sees same count: 3
+max: 10
+original sees struct query: 4
+run: no error
+close: ok
+statements after close: 0

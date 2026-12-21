@@ -141,10 +141,11 @@ formatting commit; GitHub reads the file by itself.
      nothing; an error that only stepping to the end reports, and the insert a reset
      at the first row loses; a query whose block returns out or fails at its first row,
      or whose parameter count differs, after which transactions commit and the `Conn`
-     closes; `Conn` parameter count checks, overloads up to ten parameters, and `IN`
-     lists with `placeholders` and `list`, empty lists included; a query inside another
-     of the same SQL, where each sees all of its rows; and the README's cleanup pattern
-     on an error path.
+     closes; `Conn` copies through untyped parameters, by-value parameters, and struct
+     fields sharing one cache; `Conn` parameter count checks, overloads up to ten
+     parameters, and `IN` lists with `placeholders` and `list`, empty lists included; a
+     query inside another of the same SQL, where each sees all of its rows; and the
+     README's cleanup pattern on an error path.
    - `test/transactions/`: a transaction commits, rolls back when a call in it fails
      or it calls `fail`, and nests as savepoints: three deep, inside an `exec`'s
      `BEGIN`, an inner failure undoing only its own rows, an outer failure undoing the
@@ -156,8 +157,8 @@ formatting commit; GitHub reads the file by itself.
    - `test/threads/`: one writer and two read-only WAL readers, each on its own thread
      with its own connection: the writer commits while both readers hold read
      transactions, and each reader sees its snapshot until its transaction ends. Four
-     threads insert through one shared connection at once, which its mutex keeps
-     sound.
+     threads insert through one shared `Db` and one shared `Conn` at once, which the
+     connection's mutex keeps sound.
    - `test/migrations/`: the migrator applies the files under `test/migrations/files/`
      in order, each whole, and records each name with the SHA-256
      `shasum -a 256` gives, its folder's time, and `__drizzle_migrations` as

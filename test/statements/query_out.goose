@@ -98,7 +98,9 @@ fn main() {
         sqlite::query(c, "SELECT ?", 99) { r => check::eq("the statement still works", sqlite::int(r, 0), 99); };
 
         print("== a statement the Conn doesn't keep");
-        while c.statements < sqlite::STATEMENTS { sqlite::query(c, str("SELECT ", c.statements)) { r => }; }
+        while sqlite::statements(c) < sqlite::STATEMENTS {
+            sqlite::query(c, str("SELECT ", sqlite::statements(c))) { r => };
+        }
         check::errors("two values for one parameter", sqlite::run() {
             sqlite::query(c, "SELECT ? + 1", 1, 2) { r => check::that("no row", false); };
         });

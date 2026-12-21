@@ -18,6 +18,32 @@ with its reason and the trade-off that matters. How the package works, for its u
   lookup compares the SQL's bytes with each kept statement's, a few hundred bytes at
   most, against a query's microseconds. Composable SQL, such as snowtime-native's
   fragments, waits for a program that builds its SQL (2026-11-12).
+- **`Conn` is a handle whose statement cache lives with the connection in the shim.**
+  Keeping the cache inline on `Conn` made copying a `Conn` create a second, separate
+  cache; passing a `Conn` to an untyped parameter (`fn count(c)`), which binds a
+  fixed-size argument by value, silently leaked its prepared statements and left
+  `close(c)` returning `false`. Three placements were weighed:
+  - A table in Goose: Goose globals are per-thread, so handing a `Conn` across threads
+    or sharing a serialized connection across threads would split the cache across
+    thread-local tables and leave statements unfinalized at `close`.
+  - Merging `Conn` into `Db`: breaks `Conn { db: open(path), .. }` callers and collides
+    with `exec(db, sql)`, which runs multi-statement SQL through `sqlite3_exec` and
+    returns nothing, whereas `exec(c, sql)` runs one prepared statement and returns
+    `changes`.
+  - Attaching the cache to the `Db`'s slot in `shim/sqlite.c`: `Conn` shrinks to
+    `struct Conn { db: Db }`, a flat handle whose copies share the same connection and
+    cache across untyped parameters, struct fields, and `thread_spawn`, while
+    `Conn { db: open(path), .. }` keeps working. The slot reuses its `db` field in a
+    union and allocates the cache lazily on first `Conn` use, so `Stmt` slots and
+    connections that never use `Conn` pay no memory, and `close` frees the cache when
+    SQLite closes the connection. Access is guarded by `sqlite3_db_mutex` (a no-op when
+    opened with `NO_MUTEX`), and a per-slot `in_use` flag replaces `sqlite3_stmt_busy`
+    so neither nested queries nor concurrent threads share an active statement.
+
+  The trade-off: the cache lookup and bookkeeping move from Goose into `shim/sqlite.c`
+  (as the handle table and `sq_savepoint` already do, for the same cross-thread
+  reason), and inspecting the count becomes `statements(c)` instead of a `c.statements`
+  field (2026-12-21).
 - **`query` and `exec` check parameter counts, take up to ten arguments, and bind `IN`
   lists through `placeholders` and `list`.** Before binding, `query` compares the total
   number of values given with `parameter_count(s)` and fails with `MISUSE` when they

@@ -131,8 +131,10 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
   `MISUSE`.
 - **Columns**, from 0: `column_count`, `column_name`, `column_type`, `is_null`,
   `column_i64`, `column_f64`, `column_text(s, i, out)`, and `column_blob(s, i, out)`.
-- **Queries**: a `Conn`, `Conn { db: open(path), .. }`, prepares each statement on
-  first use and keeps it for the next call with the same SQL.
+- **Queries**: a `Conn`, `Conn { db: open(path) }` (or `Conn { db: open(path), .. }`),
+  is a flat handle whose copies share the same connection and statement cache. It
+  prepares each statement on first use and keeps it for the next call with the same SQL;
+  `statements(c)` gives the count kept.
   `query(c, sql, p1, ...) { r => ... }` takes up to ten arguments, binds them in order,
   calls the block with each row, and returns the rows' count; `exec(c, sql, p1, ...)`
   returns the rows changed. Both fail with `MISUSE` if the total parameter count differs

@@ -22,7 +22,7 @@ fn main() {
         check::eq("insert 1", sqlite::exec(c, ins, 1, "one", 0.5, true, sqlite::NO_VALUE), 1);
         check::eq("insert 2", sqlite::exec(c, ins, 2, "two", -1.25, false, 7), 1);
         check::eq("insert 3", sqlite::exec(c, ins, 3, "kolm, 三", 0.0, true, "x"), 1);
-        check::eq("statements kept", c.statements, 1);
+        check::eq("statements kept", sqlite::statements(c), 1);
 
         var seen: u8[>..] = [];
         let n = sqlite::query(c, "SELECT n, name, r, b, x FROM t WHERE n <= ? ORDER BY n", 3) { r =>
@@ -37,7 +37,7 @@ fn main() {
         check::text("early 2", first_name(c, 2), "two");
         check::text("early 3", first_name(c, 3), "kolm, 三");
         check::text("early none", first_name(c, 4), "none");
-        check::eq("statements kept", c.statements, 3);
+        check::eq("statements kept", sqlite::statements(c), 3);
 
         check::eq("update", sqlite::exec(c, "UPDATE t SET name = ? WHERE n > ?", "many", 1), 2);
         var names: u8[>..] = [];

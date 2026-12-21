@@ -35,7 +35,7 @@ fn pairs(c: sqlite::Conn&, low: i64) -> u8[>..] {
 }
 
 fn scenarios(c: sqlite::Conn&) {
-    let statements = c.statements;
+    let statements = sqlite::statements(c);
     check::text("the inner one ends", pairs(c, 0), "1 [2 3 ] 2 [3 ] 3 [] rows 3");
 
     var seen: u8[>..] = [];
@@ -77,7 +77,7 @@ fn scenarios(c: sqlite::Conn&) {
     check::text("the inner one rolled back", seen, "1 100 2 100 3 100 ");
 
     check::text("the next one on its own", pairs(c, 2), "3 [] rows 1");
-    check::that("each SQL kept once at most", c.statements <= statements + 2);
+    check::that("each SQL kept once at most", sqlite::statements(c) <= statements + 2);
 }
 
 fn main() {
@@ -88,7 +88,9 @@ fn main() {
         print("== the outer one kept");
         scenarios(c);
         print("== and the Conn full");
-        while c.statements < sqlite::STATEMENTS { sqlite::query(c, str("SELECT ", c.statements)) { r => }; }
+        while sqlite::statements(c) < sqlite::STATEMENTS {
+            sqlite::query(c, str("SELECT ", sqlite::statements(c))) { r => };
+        }
         scenarios(c);
     };
     check::errors("run", failed);
@@ -98,7 +100,9 @@ fn main() {
     let unkept = sqlite::run() {
         c.db = sqlite::open(":memory:");
         sqlite::exec(c.db, "CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1), (2), (3)");
-        while c.statements < sqlite::STATEMENTS { sqlite::query(c, str("SELECT ", c.statements)) { r => }; }
+        while sqlite::statements(c) < sqlite::STATEMENTS {
+            sqlite::query(c, str("SELECT ", sqlite::statements(c))) { r => };
+        }
         print("== none kept");
         scenarios(c);
     };

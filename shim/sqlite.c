@@ -39,11 +39,28 @@ _Static_assert(sizeof(sq_bytes) == sizeof(void *) + 8, "a Goose slice is { data,
    thread is inside a call on it is a race, with the lock or without. */
 enum { FREE, KIND_DB, KIND_STMT };
 
+/* Per-connection statement cache, lazily allocated on the first Conn query.
+   Guarded by the connection's mutex (sqlite3_db_mutex), which is a no-op
+   when the connection was opened with SQLITE_OPEN_NOMUTEX. */
+enum { SQ_STATEMENTS = 32, SQ_STATEMENT_TEXT = 8192 };
+
+typedef struct {
+    int32_t count;
+    int32_t sql_len;
+    int64_t stmts[SQ_STATEMENTS];
+    int32_t ends[SQ_STATEMENTS];
+    uint8_t in_use[SQ_STATEMENTS];
+    uint8_t sql[SQ_STATEMENT_TEXT];
+} sq_cache;
+
 typedef struct {
     void *p;
-    int64_t db;       /* a statement's connection, for sq_db_of */
-    uint32_t gen;     /* 1 to INT32_MAX, so a handle is never negative */
-    uint32_t next;    /* while free, the next free slot's index + 1, or 0 */
+    union {
+        int64_t db;      /* KIND_STMT: the statement's connection, for sq_db_of */
+        sq_cache *cache; /* KIND_DB: lazily allocated statement cache, or NULL */
+    } aux;
+    uint32_t gen;        /* 1 to INT32_MAX, so a handle is never negative */
+    uint32_t next;       /* while free, the next free slot's index + 1, or 0 */
     uint8_t kind;
 } sq_slot;
 
@@ -89,7 +106,8 @@ static int64_t put(int kind, void *p, int64_t db) {
     if (i) {
         sq_slot *s = slot_at(i);
         s->p = p;
-        s->db = db;
+        if (kind == KIND_DB) s->aux.cache = NULL;
+        else s->aux.db = db;
         s->kind = (uint8_t)kind;
         h = (int64_t)s->gen << 32 | i;
     }
@@ -100,7 +118,7 @@ static int64_t put(int kind, void *p, int64_t db) {
 /* The object h names, or NULL when h is stale or of another kind. */
 static void *get(int64_t h, int kind, int64_t *db) {
     sq_slot *s = slot_of(h, kind);
-    if (db) *db = s ? s->db : 0;
+    if (db) *db = s ? s->aux.db : 0;
     return s ? s->p : NULL;
 }
 
@@ -110,15 +128,23 @@ static void *take(int64_t h, int kind) {
     sqlite3_mutex_enter(m);
     sq_slot *s = slot_of(h, kind);
     void *p = NULL;
+    sq_cache *cache = NULL;
     if (s) {
         p = s->p;
         s->p = NULL;
+        if (kind == KIND_DB) {
+            cache = s->aux.cache;
+            s->aux.cache = NULL;
+        } else {
+            s->aux.db = 0;
+        }
         s->kind = FREE;
         s->gen = s->gen == INT32_MAX ? 1 : s->gen + 1;
         s->next = free_head;
         free_head = (uint32_t)(h & 0xffffffff);
     }
     sqlite3_mutex_leave(m);
+    free(cache);
     return p;
 }
 
@@ -254,15 +280,130 @@ int32_t sq_reset(int64_t stmt) {
     return s ? sqlite3_reset(s) : SQLITE_MISUSE;
 }
 
-/* Whether the statement stands at a row: stepped, and neither done nor reset. */
-uint8_t sq_busy(int64_t stmt) {
-    sqlite3_stmt *s = stmt_of(stmt);
-    return s ? sqlite3_stmt_busy(s) != 0 : 0;
-}
-
 int32_t sq_clear_bindings(int64_t stmt) {
     sqlite3_stmt *s = stmt_of(stmt);
     return s ? sqlite3_clear_bindings(s) : SQLITE_MISUSE;
+}
+
+static int32_t cache_find(const sq_cache *c, sq_bytes sql) {
+    int32_t start = 0;
+    for (int32_t k = 0; k < c->count; k++) {
+        int32_t end = c->ends[k];
+        if (end - start == sql.len &&
+            (sql.len == 0 || memcmp(c->sql + start, sql.data, (size_t)sql.len) == 0)) {
+            return k;
+        }
+        start = end;
+    }
+    return -1;
+}
+
+/* Looks up sql in db's statement cache: returns 1 and writes *stmt (marking it
+   in use) on a hit, -1 if sql is cached but already in use by an enclosing
+   query or another thread, or 0 on a miss. */
+int32_t sq_cache_take(int64_t db, sq_bytes sql, int64_t *stmt) {
+    *stmt = 0;
+    sq_slot *ds = slot_of(db, KIND_DB);
+    if (!ds) return 0;
+    sqlite3_mutex *m = sqlite3_db_mutex((sqlite3 *)ds->p);
+    sqlite3_mutex_enter(m);
+    int32_t res = 0;
+    sq_cache *c = ds->aux.cache;
+    if (c) {
+        int32_t k = cache_find(c, sql);
+        if (k >= 0) {
+            if (c->in_use[k]) {
+                res = -1;
+            } else {
+                c->in_use[k] = 1;
+                *stmt = c->stmts[k];
+                res = 1;
+            }
+        }
+    }
+    sqlite3_mutex_leave(m);
+    return res;
+}
+
+/* Keeps stmt in db's cache for sql, marked in use; returns 1 if kept, 0 if
+   the cache is full, sql is already cached, or memory ran out. */
+uint8_t sq_cache_put(int64_t db, sq_bytes sql, int64_t stmt) {
+    sq_slot *ds = slot_of(db, KIND_DB);
+    if (!ds) return 0;
+    if (sql.len < 0 || sql.len > SQ_STATEMENT_TEXT) return 0;
+    sqlite3_mutex *m = sqlite3_db_mutex((sqlite3 *)ds->p);
+    sqlite3_mutex_enter(m);
+    uint8_t kept = 0;
+    sq_cache *c = ds->aux.cache;
+    if (!c) {
+        c = calloc(1, sizeof(sq_cache));
+        ds->aux.cache = c;
+    }
+    if (c && cache_find(c, sql) < 0 && c->count < SQ_STATEMENTS &&
+        c->sql_len + sql.len <= SQ_STATEMENT_TEXT) {
+        if (sql.len > 0) memcpy(c->sql + c->sql_len, sql.data, (size_t)sql.len);
+        c->sql_len += (int32_t)sql.len;
+        c->stmts[c->count] = stmt;
+        c->ends[c->count] = c->sql_len;
+        c->in_use[c->count] = 1;
+        c->count++;
+        kept = 1;
+    }
+    sqlite3_mutex_leave(m);
+    return kept;
+}
+
+/* Resets and clears a kept statement, then marks its cache slot available. */
+void sq_cache_release(int64_t stmt) {
+    int64_t db = 0;
+    sqlite3_stmt *s = get(stmt, KIND_STMT, &db);
+    if (!s) return;
+    sqlite3_reset(s);
+    sqlite3_clear_bindings(s);
+    sq_slot *ds = slot_of(db, KIND_DB);
+    if (!ds) return;
+    sqlite3_mutex *m = sqlite3_db_mutex((sqlite3 *)ds->p);
+    sqlite3_mutex_enter(m);
+    sq_cache *c = ds->aux.cache;
+    if (c) {
+        for (int32_t k = 0; k < c->count; k++) {
+            if (c->stmts[k] == stmt) {
+                c->in_use[k] = 0;
+                break;
+            }
+        }
+    }
+    sqlite3_mutex_leave(m);
+}
+
+/* Finalizes every statement in db's cache and empties it. */
+void sq_cache_clear(int64_t db) {
+    sq_slot *ds = slot_of(db, KIND_DB);
+    if (!ds) return;
+    int64_t stmts[SQ_STATEMENTS];
+    int32_t n = 0;
+    sqlite3_mutex *m = sqlite3_db_mutex((sqlite3 *)ds->p);
+    sqlite3_mutex_enter(m);
+    sq_cache *c = ds->aux.cache;
+    if (c) {
+        n = c->count;
+        for (int32_t k = 0; k < n; k++) stmts[k] = c->stmts[k];
+        c->count = 0;
+        c->sql_len = 0;
+    }
+    sqlite3_mutex_leave(m);
+    for (int32_t k = 0; k < n; k++) sq_finalize(stmts[k]);
+}
+
+/* The number of statements currently kept in db's cache. */
+int64_t sq_cache_count(int64_t db) {
+    sq_slot *ds = slot_of(db, KIND_DB);
+    if (!ds) return 0;
+    sqlite3_mutex *m = sqlite3_db_mutex((sqlite3 *)ds->p);
+    sqlite3_mutex_enter(m);
+    int64_t n = ds->aux.cache ? ds->aux.cache->count : 0;
+    sqlite3_mutex_leave(m);
+    return n;
 }
 
 /* The connection's handle, or 0 for a stale statement. */
