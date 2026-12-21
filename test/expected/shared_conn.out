@@ -1,6 +1,7 @@
 threads that failed: 0
-rows: 2000
-writers: 4
-statements kept: 2
+wrong change counts: 0
+rows: 1000
+writers: 2
+statements kept: 3
 run: no error
 closed: ok

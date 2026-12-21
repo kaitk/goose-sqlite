@@ -50,6 +50,18 @@ fn main() {
         sqlite::query(store.c, "SELECT max(v) FROM t") { r => max_v = sqlite::int(r, 0); };
         check::eq("max", max_v, 10);
         check::eq("original sees struct query", sqlite::statements(c), 4);
+
+        // Closing a copy while a cached query is active returns false and
+        // leaves the enclosing query running to completion.
+        var seen: u8[>..] = [];
+        var closed_mid = true;
+        sqlite::query(c, "SELECT v FROM t ORDER BY v") { r =>
+            let v = sqlite::int(r, 0);
+            if v == 1 { closed_mid = sqlite::close(store.c); }
+            format(seen, v, " ");
+        };
+        check::that("close during active query returns false", !closed_mid);
+        check::text("active query finished", seen, "1 2 10 ");
     };
     check::errors("run", failed);
     check::that("close", sqlite::close(c));

@@ -87,6 +87,7 @@ extern fn cache_put_c(db: i64, sql: const u8[:], stmt: i64) -> bool = "sq_cache_
 extern fn cache_release_c(stmt: i64) = "sq_cache_release";
 extern fn cache_clear_c(db: i64) = "sq_cache_clear";
 extern fn cache_count_c(db: i64) -> i64 = "sq_cache_count";
+extern fn exec_stmt_c(stmt: i64, changes: i64&) -> i32 = "sq_exec_stmt";
 extern fn db_of_c(stmt: i64) -> i64 = "sq_db_of";
 // Each index and ms crosses as an i64, and the shim checks its range before
 // converting it to SQLite's int.
@@ -407,30 +408,75 @@ fn blob(r: Row, i, out: u8[>..]&) { column_blob(r.s, i, out); }
 // real, a bool (1 or 0), bytes (bound as text), bytes(v) (bound as a blob),
 // NO_VALUE, or a list(values) whose elements bind in order. Fails with MISUSE
 // if the total count differs from the statement's parameter_count.
-fn query<F>(c: Conn, sql) -> i64 {
+fn query<F>(c: Conn, sql) -> i64 { run_stmt(c, sql) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1) -> i64 { run_stmt(c, sql, p1) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1, p2) -> i64 { run_stmt(c, sql, p1, p2) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1, p2, p3) -> i64 { run_stmt(c, sql, p1, p2, p3) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1, p2, p3, p4) -> i64 { run_stmt(c, sql, p1, p2, p3, p4) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 { run_stmt(c, sql, p1, p2, p3, p4, p5) { s => rows(s, F) } }
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6) { s => rows(s, F) }
+}
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7) { s => rows(s, F) }
+}
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8) { s => rows(s, F) }
+}
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) { s => rows(s, F) }
+}
+fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) { s => rows(s, F) }
+}
+
+// Runs sql, as query does, and returns the rows it changed.
+fn exec(c: Conn, sql) -> i64 { run_stmt(c, sql) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1) -> i64 { run_stmt(c, sql, p1) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1, p2) -> i64 { run_stmt(c, sql, p1, p2) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1, p2, p3) -> i64 { run_stmt(c, sql, p1, p2, p3) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1, p2, p3, p4) -> i64 { run_stmt(c, sql, p1, p2, p3, p4) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 { run_stmt(c, sql, p1, p2, p3, p4, p5) { s => exec_rows(s) } }
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6) { s => exec_rows(s) }
+}
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7) { s => exec_rows(s) }
+}
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8) { s => exec_rows(s) }
+}
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) { s => exec_rows(s) }
+}
+fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
+    run_stmt(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) { s => exec_rows(s) }
+}
+
+fn run_stmt<R>(c: Conn, sql) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, 0);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, param_count(p1));
     var i: i64 = 1;
     bind_arg(s, i, p1);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, param_count(p1) + param_count(p2));
     var i: i64 = 1;
     bind_arg(s, i, p1);
     bind_arg(s, i, p2);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3));
@@ -438,9 +484,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3) -> i64 {
     bind_arg(s, i, p1);
     bind_arg(s, i, p2);
     bind_arg(s, i, p3);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4));
@@ -449,9 +495,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4) -> i64 {
     bind_arg(s, i, p2);
     bind_arg(s, i, p3);
     bind_arg(s, i, p4);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5));
@@ -461,9 +507,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 {
     bind_arg(s, i, p3);
     bind_arg(s, i, p4);
     bind_arg(s, i, p5);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s,
@@ -476,9 +522,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
     bind_arg(s, i, p4);
     bind_arg(s, i, p5);
     bind_arg(s, i, p6);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s,
@@ -492,9 +538,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
     bind_arg(s, i, p5);
     bind_arg(s, i, p6);
     bind_arg(s, i, p7);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s,
@@ -509,9 +555,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
     bind_arg(s, i, p6);
     bind_arg(s, i, p7);
     bind_arg(s, i, p8);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s,
@@ -527,9 +573,9 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
     bind_arg(s, i, p7);
     bind_arg(s, i, p8);
     bind_arg(s, i, p9);
-    return rows(s, F);
+    return R(s);
 }
-fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
+fn run_stmt<R>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
     check_parameters(s,
@@ -546,44 +592,7 @@ fn query<F>(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
     bind_arg(s, i, p8);
     bind_arg(s, i, p9);
     bind_arg(s, i, p10);
-    return rows(s, F);
-}
-
-// Runs sql, as query does, and returns the rows it changed.
-fn exec(c: Conn, sql) -> i64 { query(c, sql) { r => }; return changes(c.db); }
-fn exec(c: Conn, sql, p1) -> i64 { query(c, sql, p1) { r => }; return changes(c.db); }
-fn exec(c: Conn, sql, p1, p2) -> i64 { query(c, sql, p1, p2) { r => }; return changes(c.db); }
-fn exec(c: Conn, sql, p1, p2, p3) -> i64 {
-    query(c, sql, p1, p2, p3) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4) -> i64 {
-    query(c, sql, p1, p2, p3, p4) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5, p6) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5, p6, p7) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) { r => };
-    return changes(c.db);
-}
-fn exec(c: Conn, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
-    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) { r => };
-    return changes(c.db);
+    return R(s);
 }
 
 // Finalizes c's statements and closes its Db, as close(db) does.
@@ -656,5 +665,14 @@ fn rows<F>(s: Stmt) -> i64 {
         F(Row { s: s });
         n++;
     }
+    return n;
+}
+
+// Steps s to completion and returns its connection's change count, captured
+// under the connection mutex.
+fn exec_rows(s) -> i64 {
+    var n: i64 = 0;
+    let rc = exec_stmt_c(s.id, n);
+    if rc != DONE { check_stmt(s, rc); }
     return n;
 }

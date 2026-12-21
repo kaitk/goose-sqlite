@@ -376,7 +376,9 @@ void sq_cache_release(int64_t stmt) {
     sqlite3_mutex_leave(m);
 }
 
-/* Finalizes every statement in db's cache and empties it. */
+/* Finalizes every statement in db's cache and empties it, unless a cached
+   statement is still in use by an active query, in which case the cache stays
+   intact so sqlite3_close returns SQLITE_BUSY. */
 void sq_cache_clear(int64_t db) {
     sq_slot *ds = slot_of(db, KIND_DB);
     if (!ds) return;
@@ -386,13 +388,43 @@ void sq_cache_clear(int64_t db) {
     sqlite3_mutex_enter(m);
     sq_cache *c = ds->aux.cache;
     if (c) {
-        n = c->count;
-        for (int32_t k = 0; k < n; k++) stmts[k] = c->stmts[k];
-        c->count = 0;
-        c->sql_len = 0;
+        int active = 0;
+        for (int32_t k = 0; k < c->count; k++) {
+            if (c->in_use[k]) {
+                active = 1;
+                break;
+            }
+        }
+        if (!active) {
+            n = c->count;
+            for (int32_t k = 0; k < n; k++) stmts[k] = c->stmts[k];
+            c->count = 0;
+            c->sql_len = 0;
+        }
     }
     sqlite3_mutex_leave(m);
     for (int32_t k = 0; k < n; k++) sq_finalize(stmts[k]);
+}
+
+/* Steps stmt to DONE and reads its connection's change count under the
+   connection mutex, so another thread on the same serialized connection
+   cannot overwrite sqlite3_changes64 before it is read. */
+int32_t sq_exec_stmt(int64_t stmt, int64_t *changes) {
+    *changes = 0;
+    int64_t db = 0;
+    sqlite3_stmt *s = get(stmt, KIND_STMT, &db);
+    if (!s) return SQLITE_MISUSE;
+    sqlite3 *h = db_of(db);
+    if (!h) return SQLITE_MISUSE;
+    sqlite3_mutex *m = sqlite3_db_mutex(h);
+    sqlite3_mutex_enter(m);
+    int rc;
+    do {
+        rc = sqlite3_step(s);
+    } while (rc == SQLITE_ROW);
+    if (rc == SQLITE_DONE) *changes = sqlite3_changes64(h);
+    sqlite3_mutex_leave(m);
+    return rc;
 }
 
 /* The number of statements currently kept in db's cache. */

@@ -11,6 +11,8 @@ statements reused through struct: 3
 struct sees same count: 3
 max: 10
 original sees struct query: 4
+close during active query returns false: ok
+active query finished: 1 2 10 
 run: no error
 close: ok
 statements after close: 0
