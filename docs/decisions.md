@@ -18,6 +18,20 @@ with its reason and the trade-off that matters. How the package works, for its u
   lookup compares the SQL's bytes with each kept statement's, a few hundred bytes at
   most, against a query's microseconds. Composable SQL, such as snowtime-native's
   fragments, waits for a program that builds its SQL (2026-11-12).
+- **`query` and `exec` check parameter counts, take up to ten arguments, and bind `IN`
+  lists through `placeholders` and `list`.** Before binding, `query` compares the total
+  number of values given with `parameter_count(s)` and fails with `MISUSE` when they
+  differ, so a call that leaves a parameter out never runs with it as NULL. Overloads
+  run from 0 to 10 arguments: Goose has no variadic user functions or tuple types, and
+  default parameters require a concrete type, so positional overloads are the lightest
+  way to cover ordinary inserts without a struct per query. For an `IN (...)` list from
+  a slice, `placeholders(n)` writes `"?, ?, ?"` and `list(values)` wraps a `const T[:]`
+  in `List<T>` so `query` and `exec` can bind each element in order without colliding
+  with `const u8[:]` text values (a generic `const T[:]` overload would tie with
+  `const u8[:]` on `u8[>..]` and `u8[]` arguments under Goose's overload rules). For an
+  empty slice, `placeholders(0)` returns `""` and `list` binds nothing, so SQLite
+  evaluates `IN ()` as false and `NOT IN ()` as true without a caller special case
+  (2026-12-21).
 - **Synchronous, one connection per thread.** SQLite's calls block. Plod runs a query
   on embedded SQLite in the route, on the worker, as CPU work, since the page cache
   answers it without a wait; a lane helps only work long enough to hold up the

@@ -23,11 +23,12 @@ the query fails: 2067 UNIQUE constraint failed: t.n
 the next transaction: no error
 not in a transaction: ok
 nothing else inserted: 1 2 3 4 5 6 10 11 
-== a bind that fails
-two values for one parameter: 25 column index out of range
-the first value is gone: ok
+== a parameter count that differs
+two values for one parameter: 21 query: statement has 1 parameter, got 2
+no value for one parameter: 21 query: statement has 1 parameter, got 0
+the statement still works: 99
 == a statement the Conn doesn't keep
-two values for one parameter: 25 column index out of range
+two values for one parameter: 21 query: statement has 1 parameter, got 2
 returned: 60
 the next transaction: no error
 not in a transaction: ok

@@ -366,6 +366,22 @@ struct Row { s: Stmt }
 struct Null {}
 let NO_VALUE = Null {};
 
+// A slice of parameters for an IN (...) list: sqlite::list(ids) with
+// sqlite::placeholders(ids.len) in the SQL. An empty list gives "" and binds
+// nothing, so SQLite runs IN () (false, no rows; NOT IN () is true).
+struct List<T> { values: const T[:] }
+fn list<T>(values: const T[:]) -> List<T> { return List<T> { values: values }; }
+
+// n "?" placeholders separated by ", ", for an IN (...) list; "" when n <= 0.
+fn placeholders(n: i64) -> u8[>..] {
+    var out: u8[>..] = [];
+    for i in n {
+        if i > 0 { out.append(", "); }
+        out.push('?');
+    }
+    return out;
+}
+
 // Column i of the row, counting from 0, converted as SQLite converts: int and
 // real read NULL as 0, and text a NULL as "". text appends to out, or returns
 // the bytes.
@@ -382,61 +398,148 @@ fn blob(r: Row, i, out: u8[>..]&) { column_blob(r.s, i, out); }
 
 // Runs sql with the parameters given, in order for ?1, ?2, and so on, and
 // calls F with each row. Returns the rows' count. A parameter is an integer, a
-// real, a bool (1 or 0), bytes (bound as text), or NO_VALUE.
+// real, a bool (1 or 0), bytes (bound as text), NO_VALUE, or a list(values)
+// whose elements bind in order. Fails with MISUSE if the total count differs
+// from the statement's parameter_count.
 fn query<F>(c: Conn&, sql) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
+    check_parameters(s, 0);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
+    check_parameters(s, param_count(p1));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
-    bind(s, 2, p2);
+    check_parameters(s, param_count(p1) + param_count(p2));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
-    bind(s, 2, p2);
-    bind(s, 3, p3);
+    check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
-    bind(s, 2, p2);
-    bind(s, 3, p3);
-    bind(s, 4, p4);
+    check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
-    bind(s, 2, p2);
-    bind(s, 3, p3);
-    bind(s, 4, p4);
-    bind(s, 5, p5);
+    check_parameters(s, param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
     return rows(s, F);
 }
 fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6) -> i64 {
     let s, kept = statement(c, sql);
     defer finish(s, kept);
-    bind(s, 1, p1);
-    bind(s, 2, p2);
-    bind(s, 3, p3);
-    bind(s, 4, p4);
-    bind(s, 5, p5);
-    bind(s, 6, p6);
+    check_parameters(s,
+                     param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5) +
+                     param_count(p6));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
+    bind_arg(s, i, p6);
+    return rows(s, F);
+}
+fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
+    let s, kept = statement(c, sql);
+    defer finish(s, kept);
+    check_parameters(s,
+                     param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5) +
+                     param_count(p6) + param_count(p7));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
+    bind_arg(s, i, p6);
+    bind_arg(s, i, p7);
+    return rows(s, F);
+}
+fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
+    let s, kept = statement(c, sql);
+    defer finish(s, kept);
+    check_parameters(s,
+                     param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5) +
+                     param_count(p6) + param_count(p7) + param_count(p8));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
+    bind_arg(s, i, p6);
+    bind_arg(s, i, p7);
+    bind_arg(s, i, p8);
+    return rows(s, F);
+}
+fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
+    let s, kept = statement(c, sql);
+    defer finish(s, kept);
+    check_parameters(s,
+                     param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5) +
+                     param_count(p6) + param_count(p7) + param_count(p8) + param_count(p9));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
+    bind_arg(s, i, p6);
+    bind_arg(s, i, p7);
+    bind_arg(s, i, p8);
+    bind_arg(s, i, p9);
+    return rows(s, F);
+}
+fn query<F>(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
+    let s, kept = statement(c, sql);
+    defer finish(s, kept);
+    check_parameters(s,
+                     param_count(p1) + param_count(p2) + param_count(p3) + param_count(p4) + param_count(p5) +
+                     param_count(p6) + param_count(p7) + param_count(p8) + param_count(p9) + param_count(p10));
+    var i: i64 = 1;
+    bind_arg(s, i, p1);
+    bind_arg(s, i, p2);
+    bind_arg(s, i, p3);
+    bind_arg(s, i, p4);
+    bind_arg(s, i, p5);
+    bind_arg(s, i, p6);
+    bind_arg(s, i, p7);
+    bind_arg(s, i, p8);
+    bind_arg(s, i, p9);
+    bind_arg(s, i, p10);
     return rows(s, F);
 }
 
@@ -460,6 +563,22 @@ fn exec(c: Conn&, sql, p1, p2, p3, p4, p5, p6) -> i64 {
     query(c, sql, p1, p2, p3, p4, p5, p6) { r => };
     return changes(c.db);
 }
+fn exec(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7) -> i64 {
+    query(c, sql, p1, p2, p3, p4, p5, p6, p7) { r => };
+    return changes(c.db);
+}
+fn exec(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8) -> i64 {
+    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8) { r => };
+    return changes(c.db);
+}
+fn exec(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) -> i64 {
+    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9) { r => };
+    return changes(c.db);
+}
+fn exec(c: Conn&, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) -> i64 {
+    query(c, sql, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10) { r => };
+    return changes(c.db);
+}
 
 // Finalizes c's statements and closes its Db, as close(db) does.
 fn close(c: Conn&) -> bool {
@@ -469,11 +588,38 @@ fn close(c: Conn&) -> bool {
     return close(c.db);
 }
 
+fn param_count(v: i64) -> i64 { 1 }
+fn param_count(v: f64) -> i64 { 1 }
+fn param_count(v: bool) -> i64 { 1 }
+fn param_count(v: const u8[:]) -> i64 { 1 }
+fn param_count(v: Null) -> i64 { 1 }
+fn param_count<T>(v: List<T>) -> i64 { v.values.len }
+
+fn check_parameters(s, given: i64) {
+    let want = parameter_count(s);
+    if given != want {
+        fail(MISUSE, str("query: statement has ", want, if want == 1 { " parameter, got " } else { " parameters, got " },
+                         given));
+    }
+}
+
 fn bind(s: Stmt, i, v: i64) { bind_i64(s, i, v); }
 fn bind(s: Stmt, i, v: f64) { bind_f64(s, i, v); }
 fn bind(s: Stmt, i, v: bool) { bind_i64(s, i, if v { 1 } else { 0 }); }
 fn bind(s: Stmt, i, v: const u8[:]) { bind_text(s, i, v); }
 fn bind(s: Stmt, i, v: Null) { bind_null(s, i); }
+
+fn bind_arg(s, i: i64&, v: i64) { bind(s, i, v); i++; }
+fn bind_arg(s, i: i64&, v: f64) { bind(s, i, v); i++; }
+fn bind_arg(s, i: i64&, v: bool) { bind(s, i, v); i++; }
+fn bind_arg(s, i: i64&, v: const u8[:]) { bind(s, i, v); i++; }
+fn bind_arg(s, i: i64&, v: Null) { bind(s, i, v); i++; }
+fn bind_arg<T>(s, i: i64&, v: List<T>) {
+    for x in v.values {
+        bind(s, i, x);
+        i++;
+    }
+}
 
 // A statement for sql, ready to bind, and whether c keeps it: c's own, prepared
 // now if c has none, or one that isn't kept when c is full or its own is in use.

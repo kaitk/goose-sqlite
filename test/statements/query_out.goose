@@ -88,11 +88,14 @@ fn main() {
         next(c, 6);
         check::text("nothing else inserted", rows(c), "1 2 3 4 5 6 10 11 ");
 
-        print("== a bind that fails");
+        print("== a parameter count that differs");
         check::errors("two values for one parameter", sqlite::run() {
             sqlite::query(c, "SELECT ?", 1, 2) { r => check::that("no row", false); };
         });
-        sqlite::query(c, "SELECT ?") { r => check::that("the first value is gone", sqlite::is_null(r, 0)); };
+        check::errors("no value for one parameter", sqlite::run() {
+            sqlite::query(c, "SELECT ?") { r => check::that("no row", false); };
+        });
+        sqlite::query(c, "SELECT ?", 99) { r => check::eq("the statement still works", sqlite::int(r, 0), 99); };
 
         print("== a statement the Conn doesn't keep");
         while c.statements < sqlite::STATEMENTS { sqlite::query(c, str("SELECT ", c.statements)) { r => }; }

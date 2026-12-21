@@ -145,11 +145,19 @@ sqlite::close(c);
 - `query` finds the statement whose SQL is the same bytes, or prepares one and keeps
   it, up to 32 statements and 8 KiB of their SQL. Past either, and inside the block of
   a query of the same SQL, whose statement is in use, it prepares the SQL each time and
-  finalizes it after. It binds the parameters in order, from 1: an
-  `i64`, an `f64`, a `bool` as 1 or 0, text as a `u8[:]`, or `sqlite::NO_VALUE` for
-  NULL. It steps the statement to its end, calling the block with each row, and then
-  resets it and clears its bindings, so a kept statement holds no read snapshot
-  between queries.
+  finalizes it after. It takes up to ten arguments and binds them in order, from 1: an
+  `i64`, an `f64`, a `bool` as 1 or 0, text as a `u8[:]`, `sqlite::NO_VALUE` for NULL,
+  or `sqlite::list(values)` for a slice whose elements bind in order. Before binding, it
+  compares the total parameter count with `parameter_count(s)` and fails with `MISUSE`
+  if they differ, so an omitted parameter never runs silently as NULL. It steps the
+  statement to its end, calling the block with each row, and then resets it and clears
+  its bindings, so a kept statement holds no read snapshot between queries.
+- For an `IN (...)` list from a slice, `sqlite::placeholders(values.len)` writes
+  `"?, ?, ?"` and `sqlite::list(values)` binds each element in `query` or `exec` (one
+  argument per list, even when the list holds more than ten values). For an empty slice
+  (or `n <= 0`), `placeholders` returns `""` and `list` binds nothing, so SQLite runs
+  `IN ()`, which is false (no rows), or `NOT IN ()`, which is true. Each distinct list
+  length produces its own SQL string, cached up to the `Conn`'s limit.
 - The block reads the row's columns with `int`, `real`, `text`, `blob`, and
   `is_null`, as the `column_` calls do. A row is valid only inside the block.
 - A block may leave the query early, by `return`, `sqlite::fail`, or failing the route

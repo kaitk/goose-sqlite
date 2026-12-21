@@ -133,12 +133,16 @@ All in namespace `sqlite`. Text and blobs go in as `u8[:]` and come out appended
   `column_i64`, `column_f64`, `column_text(s, i, out)`, and `column_blob(s, i, out)`.
 - **Queries**: a `Conn`, `Conn { db: open(path), .. }`, prepares each statement on
   first use and keeps it for the next call with the same SQL.
-  `query(c, sql, p1, ...) { r => ... }` binds up to six parameters in order, calls the
-  block with each row, and returns the rows' count; `exec(c, sql, p1, ...)` returns
-  the rows changed. A parameter is an `i64`, an `f64`, a `bool`, text, or `NO_VALUE`
-  for NULL. A row reads with `int(r, i)`, `real(r, i)`, `text(r, i)` or
-  `text(r, i, out)`, `blob(r, i, out)`, and `is_null(r, i)`. `close(c)` finalizes the
-  statements it kept and closes the connection.
+  `query(c, sql, p1, ...) { r => ... }` takes up to ten arguments, binds them in order,
+  calls the block with each row, and returns the rows' count; `exec(c, sql, p1, ...)`
+  returns the rows changed. Both fail with `MISUSE` if the total parameter count differs
+  from the statement's `parameter_count`. A parameter is an `i64`, an `f64`, a `bool`,
+  text, `NO_VALUE` for NULL, or `list(values)` for a slice whose elements bind in order,
+  paired with `placeholders(values.len)` (`"?, ?, ?"`) in an `IN (...)` clause; an empty
+  list writes `""` and binds nothing, so `IN ()` is false and `NOT IN ()` is true. A row
+  reads with `int(r, i)`, `real(r, i)`, `text(r, i)` or `text(r, i, out)`,
+  `blob(r, i, out)`, and `is_null(r, i)`. `close(c)` finalizes the statements it kept
+  and closes the connection.
 - **Threads**: each thread opens its own connection, and keeps its statements. A
   connection is opened with its mutex on, so one used by two threads at once stays
   sound; `NO_MUTEX` in the flags turns it off for a connection that one thread uses

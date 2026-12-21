@@ -1,0 +1,40 @@
+== parameter count checks
+0 for 1: 21 query: statement has 1 parameter, got 0
+1 for 2: 21 query: statement has 2 parameters, got 1
+1 for 0: 21 query: statement has 0 parameters, got 1
+2 for 1: 21 query: statement has 1 parameter, got 2
+exec missing param: 21 query: statement has 3 parameters, got 2
+repeated ?1: 42
+repeated ?1 with 2: 21 query: statement has 1 parameter, got 2
+== 7 to 10 parameters
+exec 7: 1
+exec 10: 1
+exec 10 second: 1
+row 2 id: 2
+row 2 f: 1
+row 2 h: eight
+row 2 i null: ok
+query 7: 2
+query 8: 3
+query 9: 3
+query 10: 3
+== placeholders
+placeholders -1: 
+placeholders 0: 
+placeholders 1: ?
+placeholders 3: ?, ?, ?
+== IN lists
+in i64: 1 3 
+in text + scalar: 2 
+two lists (12 params): 1 3 
+in empty: 0
+not in empty: 3
+scalar + empty in: 0
+list too long: 21 query: statement has 2 parameters, got 6
+list too short: 21 query: statement has 3 parameters, got 2
+empty list for 1: 21 query: statement has 1 parameter, got 0
+exec delete empty: 0
+exec delete 2: 2
+remaining: 1
+run: no error
+close: ok
