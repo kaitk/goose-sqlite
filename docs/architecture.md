@@ -246,7 +246,7 @@ program that imports it needs goose-hash, for SHA-256; the root file declares bo
 ```goose
 import sqlite from "github.com/kaitk/goose-sqlite@<tag>";
 import sqlite.migrate;
-import hash from "github.com/kaitk/goose-hash@v0.0.8";
+import hash from "github.com/kaitk/goose-hash@v0.0.10";
 
 let MIGRATIONS = [
     sqlite::Migration {

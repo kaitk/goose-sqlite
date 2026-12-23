@@ -17,7 +17,7 @@ namespace sqlite;
 import std;
 import os;
 import .sqlite;
-import hash from "github.com/kaitk/goose-hash@v0.0.8";
+import hash from "github.com/kaitk/goose-hash@v0.0.10";
 
 // One migration: its folder's name, which starts with its yyyyMMddHHmmss
 // time in UTC, and its migration.sql, which runs whole: each statement ends

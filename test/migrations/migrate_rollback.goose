@@ -4,7 +4,7 @@
 import std;
 import sqlite from "../../";
 import sqlite.migrate;
-import hash from "github.com/kaitk/goose-hash@v0.0.8";
+import hash from "github.com/kaitk/goose-hash@v0.0.10";
 import check from "../";
 
 let GOOD = sqlite::Migration {
